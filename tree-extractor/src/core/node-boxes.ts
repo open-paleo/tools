@@ -38,6 +38,18 @@ export type BoxLink = {
      * For the dot of a tip that stands against a disc: the dot the link runs to.
      */
     dot?: DotEnd;
+
+    /**
+     * For a line met at a disc's top or foot: how far it runs straight on from there, in
+     * pixels.
+     */
+    run?: number;
+
+    /**
+     * For a line to be drawn from another column of its disc: that column, and the height
+     * at which the line turns into it.
+     */
+    turn?: { column: number; y: number };
 };
 
 /**
@@ -257,6 +269,12 @@ type BoxSurvey = {
      * Breadth of the lines of the drawing, in pixels.
      */
     thickness: number;
+
+    /**
+     * The outlined bars: level strips of color with a dark outline, as long as four are
+     * thick, such as the bar of a tip's range.
+     */
+    outlined: Array<Box>;
 };
 
 /**
@@ -371,6 +389,129 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
 
                 runStart = on ? x : -1;
             }
+        }
+    }
+
+    // Finds where solid ink ends above or below a point.
+    function findBarEdge(x: number, y: number, way: number): number
+    {
+        let edge = y;
+
+        for (let at = y + way; at >= 0 && at < height && Math.abs(at - y) <= 2 * size && solid[at * width + x] === 1; at += way)
+        {
+            edge = at;
+        }
+
+        return edge;
+    }
+
+    // An outlined bar: a level strip of color with a dark line along its top and its foot,
+    // the range of a tip. It is about as thick as the opening square, where a line is far
+    // thinner and a pie far thicker, and may run on behind a pie. Rows of solid ink four
+    // squares long or more, two thirds of them of that thickness, edged and colored within,
+    // are its rows.
+    const strip = new Uint8Array(count);
+
+    for (let y = 0; y < height && !smallDiscs; y++)
+    {
+        let runStart = -1;
+
+        for (let x = 0; x <= width; x++)
+        {
+            // Plain strips are not left out here: the fill of an outlined bar, measured
+            // inside its outline's gray edge, passes for one in places.
+            const on = x < width && solid[y * width + x] === 1;
+
+            if (on && runStart < 0)
+            {
+                runStart = x;
+            }
+            else if (!on && runStart >= 0)
+            {
+                let sampled = 0;
+                let good = 0;
+                let first = -1;
+                let last = -1;
+
+                for (let at = runStart + 2; at < x - 2 && x - runStart >= 4 * size; at += Math.max(4, Math.round(size / 2)))
+                {
+                    const top = findBarEdge(at, y, -1);
+                    const bottom = findBarEdge(at, y, 1);
+
+                    let tinted = 0;
+
+                    for (let row = top; row <= bottom; row++)
+                    {
+                        tinted += colored[row * width + at];
+                    }
+
+                    // The outline's own edge is a pixel or two of gray before it is dark.
+                    const thick = bottom - top + 1;
+                    const edged = thick >= 6 && (dark[top * width + at] === 1 || dark[(top + 1) * width + at] === 1 || dark[(top + 2) * width + at] === 1) && (dark[bottom * width + at] === 1 || dark[(bottom - 1) * width + at] === 1 || dark[(bottom - 2) * width + at] === 1);
+
+                    // From the first place of that make to the last: the branch that leads to
+                    // the bar is solid ink in the same row, and no part of the bar.
+                    if (thick >= 0.8 * size && thick <= 1.6 * size && edged && 3 * tinted >= thick)
+                    {
+                        first = first < 0 ? at : first;
+                        last = at;
+                        good++;
+                        sampled = Math.round((last - first) / Math.max(4, Math.round(size / 2))) + 1;
+                    }
+                }
+
+                if (good > 0 && 3 * good >= 2 * sampled && last - first >= 3 * size)
+                {
+                    strip.fill(1, y * width + first, y * width + last + 1);
+                }
+
+                runStart = -1;
+            }
+        }
+    }
+
+    const outlined = new Array<Box>();
+    const stripSeen = new Uint8Array(count);
+    const stripStack = new Array<number>();
+
+    for (let start = 0; start < count; start++)
+    {
+        if (strip[start] === 0 || stripSeen[start] === 1)
+        {
+            continue;
+        }
+
+        const box = { x0: width, y0: height, x1: 0, y1: 0 };
+
+        stripSeen[start] = 1;
+        stripStack.push(start);
+
+        while (stripStack.length > 0)
+        {
+            const index = stripStack.pop() as number;
+            const x = index % width;
+            const y = (index - x) / width;
+
+            box.x0 = Math.min(box.x0, x);
+            box.y0 = Math.min(box.y0, y);
+            box.x1 = Math.max(box.x1, x + 1);
+            box.y1 = Math.max(box.y1, y + 1);
+
+            for (const step of [-1, 1, -width, width])
+            {
+                const next = index + step;
+
+                if (next >= 0 && next < count && !(step === -1 && x === 0) && !(step === 1 && x === width - 1) && strip[next] === 1 && stripSeen[next] === 0)
+                {
+                    stripSeen[next] = 1;
+                    stripStack.push(next);
+                }
+            }
+        }
+
+        if (box.y1 - box.y0 >= 0.8 * size && box.y1 - box.y0 <= 1.6 * size && box.x1 - box.x0 >= 4 * (box.y1 - box.y0))
+        {
+            outlined.push(box);
         }
     }
 
@@ -1667,6 +1808,37 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
             {
                 addDotLinks(lettered);
             }
+
+            for (const link of lettered.links)
+            {
+                if (link.neighbor !== null || link.rim === undefined || link.dot !== undefined || (link.side !== "top" && link.side !== "bottom"))
+                {
+                    continue;
+                }
+
+                // Straight on from the rim, to where the ink ends or turns.
+                const way = link.side === "top" ? -1 : 1;
+                const most = 4 * (lettered.radius ?? measureRadius(lettered.box));
+                let run = 0;
+                let gap = 0;
+
+                for (let step = 1; step <= most && gap < 3; step++)
+                {
+                    const y = link.rim.y + way * step;
+
+                    if (isDark(link.at, y) || isDark(link.at - 1, y) || isDark(link.at + 1, y))
+                    {
+                        run = step;
+                        gap = 0;
+                    }
+                    else
+                    {
+                        gap++;
+                    }
+                }
+
+                link.run = run;
+            }
         }
         else
         {
@@ -1987,6 +2159,30 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
             if (cornered)
             {
                 one.links.splice(at, 1);
+
+                continue;
+            }
+
+            // Or one upright runs through both: out of the foot of one and on under the
+            // other, where it is met again at the same place. Where they touch is then
+            // the join, and the line met at the first is the same join again (Sallam
+            // 2018, the pies of 0.11 and 0.05 on their parent's upright; joined twice,
+            // the two made a ring and Saltasaurus and Neuquensaurus were left apart).
+            for (let own = one.links.length - 1; own >= 0; own--)
+            {
+                const line = one.links[own];
+                let again = false;
+
+                for (const beyond of other.links)
+                {
+                    again = again || (line.neighbor === null && beyond.neighbor === null && line.side === touch.side && beyond.side === touch.side && (line.side === "top" || line.side === "bottom") && Math.abs(line.at - beyond.at) <= 6);
+                }
+
+                if (again)
+                {
+                    one.links.splice(own, 1);
+                    at -= own < at ? 1 : 0;
+                }
             }
         }
     }
@@ -2043,7 +2239,61 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
 
     breadths.sort(compareNumbers);
 
-    return { boxes: found, thin, plain, small: smallDiscs, thickness: breadths.length === 0 ? 3 : Math.max(2, breadths[Math.floor(breadths.length / 2)]) };
+    return { boxes: found, thin, plain, small: smallDiscs, thickness: breadths.length === 0 ? 3 : Math.max(2, breadths[Math.floor(breadths.length / 2)]), outlined };
+}
+
+/**
+ * Finds the column a shoulder branch is to leave from. The disc is met by three lines
+ * and no more: its stem through one side, one line through the middle of its top or its
+ * foot, and the given line through the other of the two, off the middle and past it from
+ * the stem. Drawn as met, the stem would cross the middle line's upright to reach this
+ * one's.
+ *
+ * @param links - The lines that meet the disc.
+ * @param link - The line at the top or the foot.
+ * @param box - The disc's square.
+ * @param aside - How far from the middle a line is for it to be off it.
+ * @returns The x of the middle line, or null when the disc is not met so.
+ */
+function findTeeColumn(links: Array<BoxLink>, link: BoxLink, box: Box, aside: number): number | null
+{
+    const center = (box.x0 + box.x1 - 1) / 2;
+    let stem: BoxLink | null = null;
+    let other: BoxLink | null = null;
+
+    if (links.length !== 3 || Math.abs(link.at - center) <= aside)
+    {
+        return null;
+    }
+
+    for (const candidate of links)
+    {
+        if (candidate === link)
+        {
+            continue;
+        }
+
+        if (candidate.neighbor !== null || candidate.dot !== undefined)
+        {
+            return null;
+        }
+
+        if (candidate.side === "left" || candidate.side === "right")
+        {
+            stem = candidate;
+        }
+        else if (candidate.side !== link.side)
+        {
+            other = candidate;
+        }
+    }
+
+    if (stem === null || other === null || Math.abs(other.at - center) > aside)
+    {
+        return null;
+    }
+
+    return (stem.side === "left") === (link.at > other.at) ? other.at : null;
 }
 
 /**
@@ -2351,30 +2601,49 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         paint(x0 - half, y - half, x1 + half, y - half + survey.thickness - 1, 0);
     }
 
-    // The uprights drawn for one pie, from the highest to the lowest, are its node's
-    // upright; the shortest over the figure is kept for the caller.
-    let spanTop = Infinity;
-    let spanBottom = -Infinity;
+    // The uprights drawn for one pie, those in one column taken together from the highest
+    // to the lowest, are its node's uprights; the shortest over the figure is kept for the
+    // caller. Column by column: a branch that leaves from the pie's shoulder has an
+    // upright of its own, a third of the node's in length (Sallam 2018, Saltasaurus).
+    const spans = new Array<Array<number>>();
     let shortestUpright = Infinity;
 
     let counted = false;
 
+    // How far apart two uprights of one pie may stand and be one: a quarter of the pie,
+    // and any distance on a small pie, whose lines are met a few pixels off wherever they
+    // leave it (Zhang 2024).
+    let aside = survey.thickness;
+
     function closeSpan(): void
     {
-        if (counted && spanBottom - spanTop > 2 * survey.thickness)
+        for (const [, top, bottom] of counted ? spans : [])
         {
-            shortestUpright = Math.min(shortestUpright, spanBottom - spanTop);
+            if (bottom - top > 2 * survey.thickness)
+            {
+                shortestUpright = Math.min(shortestUpright, bottom - top);
+            }
         }
 
-        spanTop = Infinity;
-        spanBottom = -Infinity;
+        spans.length = 0;
     }
 
     function drawUpright(x: number, y0: number, y1: number): void
     {
         paint(x - half, y0 - half, x - half + survey.thickness - 1, y1 + half, 0);
-        spanTop = Math.min(spanTop, y0);
-        spanBottom = Math.max(spanBottom, y1);
+
+        for (const span of spans)
+        {
+            if (Math.abs(span[0] - x) <= aside)
+            {
+                span[1] = Math.min(span[1], y0);
+                span[2] = Math.max(span[2], y1);
+
+                return;
+            }
+        }
+
+        spans.push([x, Math.min(y0, y1), Math.max(y0, y1)]);
     }
 
     // The bars and bands behind the drawing go first, then the boxes; the lines are drawn
@@ -2468,6 +2737,171 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         }
     }
 
+    // Two pies one over the other, touching, are two nodes with no branch between: they
+    // are drawn as one upright. The lines that leave their far ends, up from the upper and
+    // down from the lower, stand a few pixels apart, and uprights a line's breadth apart
+    // are joined by nothing the tracer takes for a branch. So the pair's upright is put in
+    // the column of the shortest of those lines, and the others, where they are short
+    // enough to follow to their end, are turned into it there (Sallam 2018, the pies of
+    // 0.11 and 0.05: the stem of Saltasaurus and Neuquensaurus up from the first at 877,
+    // the corner to the next node down from the second at 892, and the first two tips
+    // left apart).
+    for (let index = 0; index < boxes.length; index++)
+    {
+        const upper = boxes[index];
+        const quarter = Math.round((upper.box.x1 - upper.box.x0) / 4);
+
+        for (const touch of upper.round === true && pied ? upper.links : [])
+        {
+            if (touch.neighbor === null || touch.side !== "bottom" || boxes[touch.neighbor].round !== true)
+            {
+                continue;
+            }
+
+            const lower = boxes[touch.neighbor];
+            const lines = new Array<BoxLink>();
+
+            for (const line of upper.links)
+            {
+                if (line.neighbor === null && line.side === "top" && line.run !== undefined && Math.abs(line.at - touch.at) <= quarter)
+                {
+                    lines.push(line);
+                }
+            }
+
+            for (const line of lower.links)
+            {
+                if (line.neighbor === null && line.side === "bottom" && line.run !== undefined && Math.abs(line.at - touch.at) <= quarter)
+                {
+                    lines.push(line);
+                }
+            }
+
+            let shortest: BoxLink | null = null;
+
+            for (const line of lines)
+            {
+                shortest = shortest === null || (line.run as number) < (shortest.run as number) ? line : shortest;
+            }
+
+            if (shortest === null || lines.length < 2)
+            {
+                continue;
+            }
+
+            // Every line but the shortest must be one that can be turned: short, and ending
+            // at a corner in the open. A line that ends on the next pie of a chain is that
+            // pie's, and the pair is left as it was (Poole 2022 fig. 9, pies down a
+            // staircase, a split lost with such a line turned away from its pie).
+            let free = true;
+
+            for (const line of lines)
+            {
+                if (line === shortest || line.at === shortest.at || line.rim === undefined)
+                {
+                    continue;
+                }
+
+                const endY = line.rim.y + (line.side === "top" ? -1 : 1) * (line.run as number);
+
+                // A long line is left where it is: the stem of the pair, up from below.
+                if ((line.run as number) > 1.5 * (upper.box.x1 - upper.box.x0) / 2)
+                {
+                    continue;
+                }
+
+                for (const disc of boxes)
+                {
+                    const reach = (disc.radius ?? (disc.box.x1 - disc.box.x0) / 2) + 8;
+
+                    free = free && (disc.round !== true || disc === upper || disc === lower || Math.hypot(line.at - (disc.box.x0 + disc.box.x1 - 1) / 2, endY - (disc.box.y0 + disc.box.y1 - 1) / 2) > reach);
+                }
+            }
+
+            if (!free)
+            {
+                continue;
+            }
+
+            for (const line of lines)
+            {
+                // And only a line well longer than the shortest: two stubs of a length, one
+                // up and one down, are the two ends of a step in a staircase of pies, and
+                // read as they stand (Poole 2022 fig. 9, two such pairs and two splits).
+                if (line !== shortest && line.at !== shortest.at && line.rim !== undefined && (line.run as number) <= 1.5 * (upper.box.x1 - upper.box.x0) / 2 && (line.run as number) > 2 * (shortest.run as number))
+                {
+                    line.turn = { column: shortest.at, y: line.rim.y + (line.side === "top" ? -1 : 1) * (line.run as number) };
+                }
+            }
+
+            for (const back of lower.links)
+            {
+                back.at = back.neighbor === index ? shortest.at : back.at;
+            }
+
+            touch.at = shortest.at;
+        }
+    }
+
+    // On a figure with pies an outlined bar is its tip's branch, drawn thick: it becomes a
+    // line along its middle. Left as a bar it is a line or no line by how thick the
+    // figure's other ink happens to be (Sallam 2018, bars of 24 pixels on lines of 3, read
+    // as branches while a hatched band across the figure made the usual line look thick,
+    // and five tips lost with the band taken out).
+    for (const bar of pied ? survey.outlined : [])
+    {
+        const level = Math.round((bar.y0 + bar.y1 - 1) / 2);
+
+        // A pie on the bar meets its outline twice or three times, above and below; those
+        // are one branch, at the bar's middle, on the side where the bar runs on further.
+        for (let index = 0; index < boxes.length; index++)
+        {
+            const lettered = boxes[index];
+
+            if (lettered.round !== true || kinds[index] !== "node")
+            {
+                continue;
+            }
+
+            const further = bar.x1 - lettered.box.x1 >= lettered.box.x0 - bar.x0 ? "right" : "left";
+            let met = false;
+
+            // A line that comes down on the bar, or up to it, runs on to its middle.
+            for (const link of lettered.links)
+            {
+                if (link.neighbor === null && link.rim !== undefined && (link.side === "top" || link.side === "bottom") && link.at >= bar.x0 && link.at <= bar.x1 && link.rim.y >= bar.y0 - 4 * survey.thickness && link.rim.y <= bar.y1 + 4 * survey.thickness)
+                {
+                    link.rim = { x: link.rim.x, y: level };
+                }
+            }
+
+            for (let at = lettered.links.length - 1; at >= 0; at--)
+            {
+                const link = lettered.links[at];
+
+                if (link.neighbor !== null || link.rim === undefined || (link.side !== "left" && link.side !== "right") || link.rim.x < bar.x0 - 4 || link.rim.x > bar.x1 + 4 || link.rim.y < bar.y0 - 3 || link.rim.y > bar.y1 + 3)
+                {
+                    continue;
+                }
+
+                if (link.side === further && !met)
+                {
+                    link.at = level;
+                    link.rim = { x: link.rim.x, y: level };
+                    met = true;
+                }
+                else
+                {
+                    lettered.links.splice(at, 1);
+                }
+            }
+        }
+
+        // With the rounded ends, which lie a little past the last place measured.
+        paint(bar.x0 - (bar.y1 - bar.y0), bar.y0 - 1, bar.x1 + (bar.y1 - bar.y0), bar.y1, 255);
+        drawAcross(bar.x0 - (bar.y1 - bar.y0), bar.x1 - 1, level);
+    }
+
     for (let index = 0; index < boxes.length; index++)
     {
         const { box, links } = boxes[index];
@@ -2500,6 +2934,7 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         // The span of the node before is closed; a box's uprights are not counted.
         closeSpan();
         counted = boxes[index].round === true;
+        aside = survey.small ? width : Math.max(survey.thickness, Math.round((box.x1 - box.x0) / 4));
 
         // The uprights first: each line through the top or the bottom runs in to the
         // middle, and two at one place make one upright through the box.
@@ -2600,6 +3035,30 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
                 drawUpright(link.at, Math.min(middle, dot.y), Math.max(middle, dot.y));
                 drawAcross(Math.min(link.at, end), Math.max(link.at, end), dot.y);
                 uprights.push(link.at);
+            }
+            else if ((link.side === "top" || link.side === "bottom") && link.turn !== undefined && link.rim !== undefined)
+            {
+                // A line turned into the upright of a pair of pies: its own stretch from
+                // the rim to its end is taken out, and it is drawn up the pair's column
+                // and across to where it ended.
+                paint(link.at - 2 * survey.thickness, Math.min(link.rim.y, link.turn.y) + (link.side === "top" ? 2 * survey.thickness : 0), link.at + 2 * survey.thickness, Math.max(link.rim.y, link.turn.y) - (link.side === "bottom" ? 2 * survey.thickness : 0), 255);
+                drawUpright(link.turn.column, Math.min(link.turn.y, middle), Math.max(link.turn.y, middle));
+                drawAcross(Math.min(link.turn.column, link.at), Math.max(link.turn.column, link.at), link.turn.y);
+                uprights.push(link.turn.column);
+            }
+            else if ((link.side === "top" || link.side === "bottom") && link.rim !== undefined && boxes[index].round === true && !survey.small && findTeeColumn(met, link, box, aside) !== null)
+            {
+                // A branch that leaves level from the far shoulder, on a pie whose other
+                // branch leaves straight from the middle of its other end: the node's
+                // upright is that other one's, run on to this branch's height, and the
+                // branch leaves it there. With an upright of its own at the shoulder, the
+                // stem ran through the first upright to reach the second, a tee the
+                // tracer does not take (Sallam 2018, Saltasaurus over Neuquensaurus).
+                const column = findTeeColumn(met, link, box, aside) as number;
+
+                drawUpright(column, Math.min(link.rim.y, middle), Math.max(link.rim.y, middle));
+                drawAcross(Math.min(column, link.at), Math.max(column, link.at), link.rim.y);
+                uprights.push(column);
             }
             else if (link.side === "top" || link.side === "bottom")
             {

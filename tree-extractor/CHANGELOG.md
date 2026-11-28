@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- A band of slanted hatching ruled across a tree, with its frame, is taken out before
+  anything is measured (`hatched-band-erased` in the QC list): eight or more thin strokes of
+  one slant, evenly spaced, that end on the sides of one rectangle. A branch that crosses
+  a stroke is kept, and a pale bar a stroke was ruled over gets its color back.
+- On a figure with pies, the outlined bar of a tip's range is read as its branch: it is
+  redrawn as a line along its middle. Such bars were lines or no lines by how thick the
+  figure's other ink happened to be.
+- Two pies set one over the other, touching, are drawn as one upright, with a nearby line
+  from either turned into it; a branch that leaves level from a pie's far shoulder leaves
+  from the node's own upright.
 - A pie run together with bars, the pale bar of its node's age or the bars of tips, is
   found by its rim: a point inside solid ink with dark ink at the pies' radius on three
   quarters of the compass. A strip too thin to hold a pie is no clump of pies, whatever a

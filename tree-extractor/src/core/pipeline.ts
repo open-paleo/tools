@@ -25,6 +25,7 @@ import { getTipDisplayName } from "./newick.ts";
 import { assignBoxedNames } from "./clade-boxes.ts";
 import { assessReading } from "./assess.ts";
 import { eraseDottedLines, fillHatchedBars, joinDashedLines } from "./dots.ts";
+import { eraseHatchedBand } from "./hatching.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
@@ -2375,7 +2376,10 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     const unmasked = excluded.length === 0 ? readable : blankAreas(readable, excluded);
     // A colored ground behind the whole tree is lifted where the person said there is one.
     const uncolored = options.liftColoredGround === true ? liftColoredGround(unmasked) : { image: unmasked, grounds: 0 };
-    const blanked = uncolored.image;
+    // A band of slanted hatching ruled across the drawing goes before all else: its strokes
+    // cut every branch they cross, and put ink around every pie and bar under them.
+    const unhatched = eraseHatchedBand(uncolored.image);
+    const blanked = unhatched.image;
     // Gray bands behind the figure are lifted to white first of all: the rules ruled over
     // them are then thin gray on white.
     const boxed = resolveNodeBoxes(blanked);
@@ -2442,6 +2446,11 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     if (banded.grounds > 0)
     {
         orientationIssues.push({ severity: "info", code: "gray-bands-flattened", message: "gray bands behind the figure were lifted to white before it was read", subject: null });
+    }
+
+    if (unhatched.strokes > 0)
+    {
+        orientationIssues.push({ severity: "info", code: "hatched-band-erased", message: `a band of ${unhatched.strokes} slanted strokes ruled across the drawing was left out, with its frame`, subject: null });
     }
 
     if (uncolored.grounds > 0)
