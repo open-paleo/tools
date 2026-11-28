@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Among overlapping pies: a pie the squares place a quarter of a radius off is put where
+  its outline is; a pie drawn over two others is found by its whole outline; a line met
+  on two overlapping pies is the branch of the one it leaves nearer the middle of; and
+  on such a pair a branch that runs level from a pie's foot is read as level.
 - Pies that overlap by a third or more, in a chain, are found by their outlines: a middle
   is a point with dark ink at the figure's pie radius around most of the compass. Where a
   square was fitted around each middle it ran on into the next pie, and a chain down a

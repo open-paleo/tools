@@ -622,12 +622,34 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         // in arcs on those under it, and a middle is a point with such ink at one of the
         // known radii around most of the compass (Poole 2022 fig. 9, five pies in a
         // chain, none of them found and six tips lost with them).
+        const known = [...radii].sort(compareNumbers);
+        const typical = known[Math.floor(known.length / 2)];
+        const bearings = 72;
+
+        // Counts the bearings around a point on which dark ink lies at the pie radius.
+        function countRim(x: number, y: number): number
+        {
+            let met = 0;
+
+            for (let bearing = 0; bearing < bearings; bearing++)
+            {
+                const angle = (2 * Math.PI * bearing) / bearings;
+                let dark = false;
+
+                for (let offset = -3; offset <= 1 && !dark; offset++)
+                {
+                    dark = isDark(Math.round(x + (typical + offset) * Math.cos(angle)), Math.round(y + (typical + offset) * Math.sin(angle)));
+                }
+
+                met += dark ? 1 : 0;
+            }
+
+            return met;
+        }
+
         if (parts.length < 2 || chained)
         {
             const rims = new Array<Array<number>>();
-            const known = [...radii].sort(compareNumbers);
-            const typical = known[Math.floor(known.length / 2)];
-            const bearings = 72;
 
             for (let y = clump.y0; y < clump.y1; y += 2)
             {
@@ -638,20 +660,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
                         continue;
                     }
 
-                    let met = 0;
-
-                    for (let bearing = 0; bearing < bearings; bearing++)
-                    {
-                        const angle = (2 * Math.PI * bearing) / bearings;
-                        let dark = false;
-
-                        for (let offset = -3; offset <= 1 && !dark; offset++)
-                        {
-                            dark = isDark(Math.round(x + (typical + offset) * Math.cos(angle)), Math.round(y + (typical + offset) * Math.sin(angle)));
-                        }
-
-                        met += dark ? 1 : 0;
-                    }
+                    const met = countRim(x, y);
 
                     if (2 * met >= bearings)
                     {
@@ -673,6 +682,106 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
                     const partY = (part.box.y0 + part.box.y1 - 1) / 2;
 
                     taken = taken || (x - partX) * (x - partX) + (y - partY) * (y - partY) < 0.25 * typical * typical;
+                }
+
+                if (!taken)
+                {
+                    const radius = Math.round(typical) - 3;
+
+                    parts.push({ box: { x0: x - radius, y0: y - radius, x1: x + radius + 1, y1: y + radius + 1 }, links: [], round: true, radius: radius + 3 });
+                }
+            }
+        }
+        else
+        {
+            // A pie the squares found is put where its rim is: of two pies that overlap,
+            // the square fits best a little toward the other, off the middle of the one
+            // under it, and a branch that leaves along its far edge is then clear of the
+            // disc it was given (Poole 2022 fig. 9, the stem of Rhabdodontidae from the
+            // foot of a pie placed 12 pixels high, and the three tips on it left apart).
+            for (const part of parts)
+            {
+                const partX = Math.round((part.box.x0 + part.box.x1 - 1) / 2);
+                const partY = Math.round((part.box.y0 + part.box.y1 - 1) / 2);
+                const reach = Math.round(0.4 * typical);
+                const before = countRim(partX, partY);
+                let best = before;
+                let bestX = partX;
+                let bestY = partY;
+
+                if (Math.abs((part.radius as number) - typical) > 0.12 * typical)
+                {
+                    continue;
+                }
+
+                for (let y = partY - reach; y <= partY + reach; y += 2)
+                {
+                    for (let x = partX - reach; x <= partX + reach; x += 2)
+                    {
+                        const met = countRim(x, y);
+
+                        if (met > best)
+                        {
+                            best = met;
+                            bestX = x;
+                            bestY = y;
+                        }
+                    }
+                }
+
+                // Only a pie placed well off its rim is moved, a quarter of a radius or more:
+                // a shift of a few pixels changes where its lines are met and gains nothing.
+                const shift = Math.sqrt((bestX - partX) * (bestX - partX) + (bestY - partY) * (bestY - partY));
+
+                if (2 * best >= bearings && best > before && shift >= 0.25 * typical)
+                {
+                    const radius = Math.round(typical) - 3;
+
+                    part.box = { x0: bestX - radius, y0: bestY - radius, x1: bestX + radius + 1, y1: bestY + radius + 1 };
+                    part.radius = radius + 3;
+                }
+            }
+        }
+
+        // A pie drawn over two others, in a cluster of three, has no place where a square
+        // fits it alone, and the squares find the two under it. Its rim is whole, being
+        // drawn last: a point with dark ink at the pie radius on three quarters of the
+        // compass, clear of the pies found, is a pie more (Poole 2022 fig. 9, the pie of
+        // Altirhinus and Jeyawati between two others).
+        if (parts.length >= 2 && !chained)
+        {
+            const more = new Array<Array<number>>();
+
+            for (let y = clump.y0; y < clump.y1; y += 2)
+            {
+                for (let x = clump.x0; x < clump.x1; x += 2)
+                {
+                    if (round[y * width + x] === 0)
+                    {
+                        continue;
+                    }
+
+                    const met = countRim(x, y);
+
+                    if (4 * met >= 3 * bearings)
+                    {
+                        more.push([met, x, y]);
+                    }
+                }
+            }
+
+            more.sort(comparePeaks);
+
+            for (const [, x, y] of more)
+            {
+                let taken = false;
+
+                for (const part of parts)
+                {
+                    const partX = (part.box.x0 + part.box.x1 - 1) / 2;
+                    const partY = (part.box.y0 + part.box.y1 - 1) / 2;
+
+                    taken = taken || (x - partX) * (x - partX) + (y - partY) * (y - partY) < 0.36 * typical * typical;
                 }
 
                 if (!taken)
@@ -1106,6 +1215,102 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         if (lettered.round !== true)
         {
             continue;
+        }
+
+        // A line met on the rim's shoulder is taken for one through the top or the foot
+        // when it is a level branch that passes there, and for one through a side when it
+        // is an upright. Followed in the ink from where it was met, it shows which: it runs
+        // on to the side, away from the pie's middle, and not up or down (Poole 2022 fig.
+        // 9, the stem of Rhabdodontidae level from the foot of its pie, met as a line
+        // through the foot).
+        const ownX = (lettered.box.x0 + lettered.box.x1 - 1) / 2;
+        const ownY = (lettered.box.y0 + lettered.box.y1 - 1) / 2;
+
+        function followInk(fromX: number, fromY: number, stepX: number, stepY: number): number
+        {
+            let run = 0;
+            let gap = 0;
+
+            for (let step = 1; step <= 8 * usual && gap <= 3; step++)
+            {
+                if (isDark(fromX + step * stepX, fromY + step * stepY))
+                {
+                    run++;
+                    gap = run > 0 ? 0 : gap;
+                }
+                else
+                {
+                    gap++;
+                }
+            }
+
+            return run;
+        }
+
+        let paired = false;
+
+        for (const link of lettered.links)
+        {
+            paired = paired || link.neighbor !== null;
+        }
+
+        for (const link of lettered.links)
+        {
+            if (link.neighbor !== null || link.rim === undefined || link.breadth === undefined)
+            {
+                continue;
+            }
+
+            const upright = link.side === "top" || link.side === "bottom";
+            const sideways = upright ? (link.rim.x >= ownX ? 1 : -1) : (link.rim.y >= ownY ? 1 : -1);
+            const onward = followInk(link.rim.x, link.rim.y, upright ? 0 : (link.side === "right" ? 1 : -1), upright ? (link.side === "bottom" ? 1 : -1) : 0);
+            const aside = followInk(link.rim.x, link.rim.y, upright ? sideways : 0, upright ? 0 : sideways);
+
+            if (upright && paired && onward < 2 * usual && aside >= 5 * usual)
+            {
+                link.side = upright ? (sideways > 0 ? "right" : "left") : (sideways > 0 ? "bottom" : "top");
+                link.at = upright ? link.rim.y : link.rim.x;
+            }
+        }
+
+        // And a line that passes between two overlapping pies is met on both. It is the
+        // branch of the one it leaves nearer the middle of: a level branch nearer in
+        // height, an upright nearer in column.
+        for (let at = lettered.links.length - 1; at >= 0; at--)
+        {
+            const link = lettered.links[at];
+
+            if (link.neighbor !== null || link.rim === undefined)
+            {
+                continue;
+            }
+
+            let theirs = false;
+
+            for (const other of lettered.links)
+            {
+                if (other.neighbor === null)
+                {
+                    continue;
+                }
+
+                const neighbor = found[other.neighbor];
+                const centerX = (neighbor.box.x0 + neighbor.box.x1 - 1) / 2;
+                const centerY = (neighbor.box.y0 + neighbor.box.y1 - 1) / 2;
+                const level = link.side === "left" || link.side === "right";
+                const mine = level ? Math.abs(link.rim.y - ownY) : Math.abs(link.rim.x - ownX);
+                const yours = level ? Math.abs(link.rim.y - centerY) : Math.abs(link.rim.x - centerX);
+
+                for (const same of neighbor.links)
+                {
+                    theirs = theirs || (same.neighbor === null && same.rim !== undefined && Math.abs(same.rim.x - link.rim.x) <= 2.5 * usual && Math.abs(same.rim.y - link.rim.y) <= 2.5 * usual && yours < mine);
+                }
+            }
+
+            if (theirs)
+            {
+                lettered.links.splice(at, 1);
+            }
         }
 
         // The two edges of a square first, while both are there: two hairlines on one side,
