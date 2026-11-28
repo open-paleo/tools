@@ -33,6 +33,33 @@ export type BoxLink = {
      * For a line met at a disc's rim: the point of the rim it was met at.
      */
     rim?: { x: number; y: number };
+
+    /**
+     * For the dot of a tip that stands against a disc: the dot the link runs to.
+     */
+    dot?: DotEnd;
+};
+
+/**
+ * The dot of a tip that stands against a disc, with no line between.
+ */
+export type DotEnd = {
+    /**
+     * Middle of the dot.
+     */
+    x: number;
+    y: number;
+
+    /**
+     * How broad the dot is.
+     */
+    breadth: number;
+
+    /**
+     * For a dot above or below its disc: the side of it the tip's name is on, or null where
+     * neither side has ink.
+     */
+    toward: "left" | "right" | null;
 };
 
 /**
@@ -1218,11 +1245,260 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         }
     }
 
+    /**
+     * Finds the side of a dot its tip's name is on: the side with ink within three dots'
+     * breadth of it, at its height.
+     */
+    function findNameSide(dotX: number, dotY: number, across: number): "left" | "right" | null
+    {
+        let onLeft = 0;
+        let onRight = 0;
+
+        for (let y = Math.max(0, Math.round(dotY - across / 4)); y <= Math.min(height - 1, Math.round(dotY + across / 4)); y++)
+        {
+            for (let offset = Math.round(across / 2) + 4; offset <= 3 * across; offset++)
+            {
+                onLeft += dotX - offset >= 0 && dark[y * width + dotX - offset] === 1 ? 1 : 0;
+                onRight += dotX + offset < width && dark[y * width + dotX + offset] === 1 ? 1 : 0;
+            }
+        }
+
+        if (onLeft === onRight)
+        {
+            return null;
+        }
+
+        return onRight > onLeft ? "right" : "left";
+    }
+
+    /**
+     * Meets the dots of tips that stand hard against a pie, with no line between: the tip
+     * hangs from the node itself, and its dot is all there is of its branch (Fanti 2015
+     * fig. 22, Brachytrachelopan, Dicraeosaurus, Barosaurus and Diplodocus). Each is met
+     * as a line to the dot's middle, in place of what the rim made of the dot.
+     */
+    function addDotLinks(lettered: LetteredBox): void
+    {
+        const { box } = lettered;
+        const centerX = (box.x0 + box.x1 - 1) / 2;
+        const centerY = (box.y0 + box.y1 - 1) / 2;
+        const radius = lettered.radius ?? measureRadius(box);
+        const steps = Math.max(16, Math.round(2 * Math.PI * (radius + 10)));
+        const reach = Math.round(1.2 * radius);
+        const span = 2 * reach + 1;
+        const seen = new Uint8Array(span * span);
+        const stack = new Array<number>();
+        const pixels = new Array<number>();
+        const inner = (radius + 4) * (radius + 4);
+
+        for (let step = 0; step < steps; step++)
+        {
+            const angle = (2 * Math.PI * step) / steps;
+            const startX = Math.round(centerX + (radius + 10) * Math.cos(angle));
+            const startY = Math.round(centerY + (radius + 10) * Math.sin(angle));
+
+            if (startX < 0 || startY < 0 || startX >= width || startY >= height || solid[startY * width + startX] === 0)
+            {
+                continue;
+            }
+
+            // The ink outside the pie that hangs together with this point, within a window
+            // a little over a pie across: a line runs out of the window, a dot does not.
+            seen.fill(0);
+            stack.length = 0;
+            stack.push(startX, startY);
+            seen[reach * span + reach] = 1;
+
+            let left = startX;
+            let right = startX;
+            let top = startY;
+            let bottom = startY;
+            let area = 0;
+            let closed = true;
+            let touching = false;
+            let farX = startX;
+            let farY = startY;
+            let farthest = 0;
+
+            pixels.length = 0;
+
+            while (stack.length > 0)
+            {
+                const y = stack.pop() as number;
+                const x = stack.pop() as number;
+                const distance = (x - centerX) * (x - centerX) + (y - centerY) * (y - centerY);
+
+                if (distance > farthest)
+                {
+                    farthest = distance;
+                    farX = x;
+                    farY = y;
+                }
+
+                pixels.push(x, y);
+                area++;
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+                top = Math.min(top, y);
+                bottom = Math.max(bottom, y);
+
+                for (let turn = 0; turn < 4; turn++)
+                {
+                    const nextX = x + (turn === 0 ? 1 : turn === 1 ? -1 : 0);
+                    const nextY = y + (turn === 2 ? 1 : turn === 3 ? -1 : 0);
+                    const windowX = nextX - startX + reach;
+                    const windowY = nextY - startY + reach;
+
+                    if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height || solid[nextY * width + nextX] === 0)
+                    {
+                        continue;
+                    }
+
+                    if ((nextX - centerX) * (nextX - centerX) + (nextY - centerY) * (nextY - centerY) <= inner)
+                    {
+                        touching = true;
+                        continue;
+                    }
+
+                    if (windowX < 0 || windowY < 0 || windowX >= span || windowY >= span)
+                    {
+                        closed = false;
+                        continue;
+                    }
+
+                    if (seen[windowY * span + windowX] === 0)
+                    {
+                        seen[windowY * span + windowX] = 1;
+                        stack.push(nextX, nextY);
+                    }
+                }
+            }
+
+            const wide = right - left + 1;
+            const tall = bottom - top + 1;
+            const least = Math.max(12, Math.round(0.3 * radius));
+            const longer = Math.max(wide, tall);
+            const shorter = Math.min(wide, tall);
+
+            // Its ink runs into the pie's: the last digit of a support value stands by the
+            // pie as near, as round and as solid, with white between (Isasmendi 2024, the
+            // 4 of 35/14 taken for a dot and a tip drawn to it).
+            if (!closed || !touching || shorter < least || longer > reach || 2 * shorter < longer)
+            {
+                continue;
+            }
+
+            // The pie cuts a piece off the dot that touches it, so the dot is judged as a
+            // circle of its own breadth set back from its farthest point: nearly all of the
+            // ink lies in that circle, and fills what of the circle is outside the pie. A
+            // digit of a support value by the pie fills little over half of it. The
+            // breadth is the longer side of the ink; or the shorter, where a stub a few
+            // pixels long shows between the pie and the dot (Histriasaurus).
+            const farLength = Math.hypot(farX - centerX, farY - centerY);
+            let across = 0;
+            let middleX = 0;
+            let middleY = 0;
+
+            for (let attempt = 0; attempt < 2 && across === 0; attempt++)
+            {
+                const breadth = attempt === 0 ? longer : shorter;
+                const tryX = farX - ((farX - centerX) / farLength) * (breadth / 2);
+                const tryY = farY - ((farY - centerY) / farLength) * (breadth / 2);
+                const outer = (breadth / 2 + 2) * (breadth / 2 + 2);
+                let within = 0;
+                let whole = 0;
+
+                for (let index = 0; index < pixels.length; index += 2)
+                {
+                    within += (pixels[index] - tryX) * (pixels[index] - tryX) + (pixels[index + 1] - tryY) * (pixels[index + 1] - tryY) <= outer ? 1 : 0;
+                }
+
+                for (let y = Math.floor(tryY - breadth / 2); y <= Math.ceil(tryY + breadth / 2); y++)
+                {
+                    for (let x = Math.floor(tryX - breadth / 2); x <= Math.ceil(tryX + breadth / 2); x++)
+                    {
+                        const inDot = (x - tryX) * (x - tryX) + (y - tryY) * (y - tryY) <= (breadth * breadth) / 4;
+
+                        whole += inDot && (x - centerX) * (x - centerX) + (y - centerY) * (y - centerY) > inner ? 1 : 0;
+                    }
+                }
+
+                if ((attempt === 0 ? 20 * within >= 19 * area : 20 * within >= 17 * area) && 5 * within >= 4 * whole)
+                {
+                    across = breadth;
+                    middleX = tryX;
+                    middleY = tryY;
+                }
+            }
+
+            if (across === 0)
+            {
+                continue;
+            }
+
+            const dotX = Math.round(middleX);
+            const dotY = Math.round(middleY);
+            const dotReach = across / 2 + 6;
+            let known = false;
+
+            for (let index = lettered.links.length - 1; index >= 0; index--)
+            {
+                const link = lettered.links[index];
+
+                if (link.dot !== undefined && link.rim !== undefined && Math.abs(link.rim.x - dotX) <= across / 2 && Math.abs(link.rim.y - dotY) <= 2)
+                {
+                    known = true;
+                }
+                else if (link.neighbor === null && link.rim !== undefined && Math.hypot(link.rim.x - dotX, link.rim.y - dotY) <= dotReach)
+                {
+                    lettered.links.splice(index, 1);
+                }
+            }
+
+            if (!known)
+            {
+                const level = Math.abs(dotX - centerX) >= Math.abs(dotY - centerY);
+                let along = dotX;
+
+                // A dot above or below the pie, a little aside of the line that leaves the
+                // pie's other end, hangs from that line's upright: drawn at its own
+                // middle, the two uprights stood a line's breadth apart with nothing the
+                // tracer could join them by (Fanti 2015 fig. 22, Dicraeosaurus).
+                // The name is on the side away from the pie's stem; with no line on one
+                // side alone, on the side with ink. A support value stands on the stem's
+                // side as near the dot as the name does, and in bolder type.
+                let fromLeft = false;
+                let fromRight = false;
+
+                for (const other of lettered.links)
+                {
+                    fromLeft = fromLeft || (other.dot === undefined && other.side === "left");
+                    fromRight = fromRight || (other.dot === undefined && other.side === "right");
+                }
+
+                for (const other of lettered.links)
+                {
+                    if (!level && other.dot === undefined && (other.side === "top" || other.side === "bottom") && Math.abs(other.at - dotX) <= across / 2)
+                    {
+                        along = other.at;
+                    }
+                }
+
+                lettered.links.push({ side: level ? (dotX > centerX ? "right" : "left") : (dotY > centerY ? "bottom" : "top"), at: level ? dotY : along, neighbor: null, rim: { x: along, y: dotY }, dot: { x: dotX, y: dotY, breadth: across, toward: level ? null : fromLeft !== fromRight ? (fromLeft ? "right" : "left") : findNameSide(dotX, dotY, across) } });
+            }
+        }
+    }
+
     for (const lettered of found)
     {
         if (lettered.round === true)
         {
             addRimLinks(lettered);
+
+            if (!smallDiscs)
+            {
+                addDotLinks(lettered);
+            }
         }
         else
         {
@@ -2052,9 +2328,46 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
             }
         }
 
+        // The dots of tips that stand against the pie go first, each drawn below as a line
+        // through to its far edge: a line that stopped at the dot was 50 pixels of stub
+        // and a dot, and was read into the row of the name (Fanti 2015 fig. 22,
+        // Histriasaurus).
         for (const link of met)
         {
-            if (link.side === "top" || link.side === "bottom")
+            const dot = link.dot;
+
+            if (dot === undefined || ((link.side === "top" || link.side === "bottom") && dot.toward === null))
+            {
+                continue;
+            }
+
+            const reach = Math.ceil(dot.breadth / 2) + 2;
+
+            for (let y = dot.y - reach; y <= dot.y + reach; y++)
+            {
+                const chord = Math.floor(Math.sqrt(Math.max(0, reach * reach - (y - dot.y) * (y - dot.y))));
+
+                paint(dot.x - chord, y, dot.x + chord, y, 255);
+            }
+        }
+
+        for (const link of met)
+        {
+            if ((link.side === "top" || link.side === "bottom") && link.dot !== undefined && link.dot.toward !== null)
+            {
+                // A tip's dot under or over the pie, with its name beside it: its branch is
+                // drawn as a corner, down to the dot's height and across to its far edge,
+                // where the name begins. Left as an upright into the dot, the tip was the
+                // end of a vertical with what the pie's clearing left of the dot before
+                // its name (Fanti 2015 fig. 22, Dicraeosaurus).
+                const { dot } = link;
+                const end = dot.toward === "right" ? dot.x + Math.round(dot.breadth / 2) : dot.x - Math.round(dot.breadth / 2);
+
+                drawUpright(link.at, Math.min(middle, dot.y), Math.max(middle, dot.y));
+                drawAcross(Math.min(link.at, end), Math.max(link.at, end), dot.y);
+                uprights.push(link.at);
+            }
+            else if (link.side === "top" || link.side === "bottom")
             {
                 // From where the line was met: on a disc that is its rim, which on the
                 // shoulder lies well inside the disc's square. Drawn from the square's
@@ -2079,7 +2392,8 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
                 continue;
             }
 
-            const edge = link.side === "left" ? box.x0 - rim - survey.thickness : box.x1 + rim + survey.thickness;
+            const far = link.dot === undefined ? 0 : Math.round(link.dot.breadth / 2);
+            const edge = link.dot !== undefined ? (link.side === "left" ? link.dot.x - far : link.dot.x + far) : link.side === "left" ? box.x0 - rim - survey.thickness : box.x1 + rim + survey.thickness;
             let join = Math.round((box.x0 + box.x1) / 2);
             let nearest = Infinity;
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A tip whose dot stands against the pie of its node, with no line between or a stub of a
+  few pixels, is read: the dot is met as a small round piece of ink that runs into the
+  pie's, and its branch is drawn from the node to the dot's far edge. The last digit of a
+  support value beside a pie, with white between, is no dot.
 - Small pies on a pale gray ground are found: bands of light gray down a figure were
   solid ink to the search, and a pie on one was no piece of its own. A piece of a pie's
   size that fails the tests of a disc by its shape is taken by its outline, and a branch
