@@ -23,6 +23,16 @@ export type BoxLink = {
      * Index of the neighboring box, or null for a line.
      */
     neighbor: number | null;
+
+    /**
+     * For a line met at a disc's rim: how broad it is there, in pixels along the rim.
+     */
+    breadth?: number;
+
+    /**
+     * For a line met at a disc's rim: the point of the rim it was met at.
+     */
+    rim?: { x: number; y: number };
 };
 
 /**
@@ -895,11 +905,11 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
                     // Level along the top or the foot: it leaves to the right or the left.
                     if (level)
                     {
-                        lettered.links.push({ side: Math.cos(angle) > Math.cos(middleAngle) ? "right" : "left", at: y, neighbor: null });
+                        lettered.links.push({ side: Math.cos(angle) > Math.cos(middleAngle) ? "right" : "left", at: y, neighbor: null, rim: { x, y } });
                     }
                     else
                     {
-                        lettered.links.push({ side: Math.sin(angle) > Math.sin(middleAngle) ? "bottom" : "top", at: x, neighbor: null });
+                        lettered.links.push({ side: Math.sin(angle) > Math.sin(middleAngle) ? "bottom" : "top", at: x, neighbor: null, rim: { x, y } });
                     }
                 }
 
@@ -916,7 +926,12 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
                     const y = Math.round(centerY + (radius + 3) * Math.sin(angle));
                     const level = Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle));
 
-                    const link: BoxLink = { side: level ? (Math.cos(angle) > 0 ? "right" : "left") : (Math.sin(angle) > 0 ? "bottom" : "top"), at: level ? y : x, neighbor: null };
+                    const link: BoxLink = { side: level ? (Math.cos(angle) > 0 ? "right" : "left") : (Math.sin(angle) > 0 ? "bottom" : "top"), at: level ? y : x, neighbor: null, rim: { x, y } };
+
+                    if (!blot)
+                    {
+                        link.breadth = count - runStart;
+                    }
 
                     lettered.links.push(link);
 
@@ -1000,6 +1015,133 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
             else
             {
                 one.links.push({ side: otherX > oneX ? "right" : "left", at: Math.round((oneY + otherY) / 2), neighbor: second });
+            }
+        }
+    }
+
+    // The lines met at a pie's rim are sifted once all are known. Two things pass for
+    // lines there and are none of the node's (Poole 2022 fig. 9, at Shuangmiaosaurus and
+    // the two pies beside it):
+    // - the rim of a neighboring pie that overlaps this one, and whatever is met within it;
+    // - the two edges of a tip's square set hard against the pie, which are one branch.
+    // A hairline is not put aside for being thin: tried, it took real lines with the
+    // rules of the time scale (Poole 2022 fig. 9, 47 correct splits to 41).
+    const sorted = [...breadths].sort(compareNumbers);
+    const usual = sorted.length === 0 ? 3 : Math.max(2, sorted[Math.floor(sorted.length / 2)]);
+
+    for (const lettered of found)
+    {
+        if (lettered.round !== true)
+        {
+            continue;
+        }
+
+        // The two edges of a square first, while both are there: two hairlines on one side,
+        // as far apart as a small square is broad, are that square's outline, and one line
+        // of the usual breadth between them.
+        for (let at = lettered.links.length - 1; at >= 0; at--)
+        {
+            const link = lettered.links[at];
+
+            for (let before = 0; before < at && link.neighbor === null && link.breadth !== undefined && usual >= 5 && 5 * link.breadth < 2 * usual; before++)
+            {
+                const other = lettered.links[before];
+                const apart = Math.abs(other.at - link.at);
+
+                if (other.neighbor === null && other.breadth !== undefined && 5 * other.breadth < 2 * usual && other.side === link.side && apart >= usual && apart <= 3.5 * usual && other.rim !== undefined && link.rim !== undefined)
+                {
+                    other.at = Math.round((other.at + link.at) / 2);
+                    other.rim = { x: Math.round((other.rim.x + link.rim.x) / 2), y: Math.round((other.rim.y + link.rim.y) / 2) };
+                    other.breadth = usual;
+                    lettered.links.splice(at, 1);
+                    break;
+                }
+            }
+        }
+
+        for (let at = lettered.links.length - 1; at >= 0; at--)
+        {
+            const link = lettered.links[at];
+
+            if (link.neighbor !== null || link.rim === undefined)
+            {
+                continue;
+            }
+
+            let dropped = false;
+
+            for (const other of lettered.links)
+            {
+                if (other.neighbor === null)
+                {
+                    continue;
+                }
+
+                const neighbor = found[other.neighbor];
+                const centerX = (neighbor.box.x0 + neighbor.box.x1 - 1) / 2;
+                const centerY = (neighbor.box.y0 + neighbor.box.y1 - 1) / 2;
+                const reach = (neighbor.radius ?? Math.max(neighbor.box.x1 - neighbor.box.x0, neighbor.box.y1 - neighbor.box.y0) / 2) + usual;
+
+                // A line may run on under the neighbor and out of its far side: one upright
+                // through two pies set one over the other. It is then met on that side of
+                // the neighbor as well, at the same place, and is kept (Sallam 2018).
+                let through = false;
+
+                for (const beyond of neighbor.links)
+                {
+                    through = through || (beyond.neighbor === null && beyond.side === link.side && Math.abs(beyond.at - link.at) <= 2 * usual);
+                }
+
+                // Or it leaves between the two pies and goes on clear of both: followed
+                // straight out from where it was met, it is still ink a line's breadth
+                // beyond the neighbor's rim (Sallam 2018, a branch level from the foot of
+                // one pie where the next touches it). The neighbor's own outline is not.
+                // Straight out by the side it was met on, and also along the rim's shoulder,
+                // away from this pie's middle: a level branch met on the shoulder under the
+                // pie counts as met at its foot.
+                const ownX = (lettered.box.x0 + lettered.box.x1 - 1) / 2;
+                const ownY = (lettered.box.y0 + lettered.box.y1 - 1) / 2;
+                const upright = link.side === "top" || link.side === "bottom";
+                const ways = [
+                    [link.side === "left" ? -1 : link.side === "right" ? 1 : 0, link.side === "top" ? -1 : link.side === "bottom" ? 1 : 0],
+                    [upright ? (link.rim.x >= ownX ? 1 : -1) : 0, upright ? 0 : (link.rim.y >= ownY ? 1 : -1)],
+                ];
+                let clear = 0;
+
+                for (const [stepX, stepY] of ways)
+                {
+                    let run = 0;
+
+                    for (let step = 1; step <= 2 * reach + 3 * usual && run < usual; step++)
+                    {
+                        const x = link.rim.x + step * stepX;
+                        const y = link.rim.y + step * stepY;
+                        const outside = (x - centerX) * (x - centerX) + (y - centerY) * (y - centerY) > (reach + 2) * (reach + 2);
+
+                        if (!isDark(x, y))
+                        {
+                            if (outside)
+                            {
+                                break;
+                            }
+
+                            continue;
+                        }
+
+                        run += outside ? 1 : 0;
+                    }
+
+                    clear = Math.max(clear, run);
+                }
+
+                through = through || clear >= usual;
+
+                dropped = dropped || (!through && (link.rim.x - centerX) * (link.rim.x - centerX) + (link.rim.y - centerY) * (link.rim.y - centerY) <= reach * reach);
+            }
+
+            if (dropped)
+            {
+                lettered.links.splice(at, 1);
             }
         }
     }
@@ -1542,7 +1684,14 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         {
             if (link.side === "top" || link.side === "bottom")
             {
-                drawUpright(link.at, link.side === "top" ? box.y0 - rim - survey.thickness : middle, link.side === "top" ? middle : box.y1 + rim + survey.thickness);
+                // From where the line was met: on a disc that is its rim, which on the
+                // shoulder lies well inside the disc's square. Drawn from the square's
+                // edge, an upright stood up past a branch that leaves level from the
+                // shoulder, and its end was a tip (Fanti 2015 fig. 22, Europasaurus).
+                const from = link.rim === undefined || boxes[index].round !== true ? box.y0 - rim - survey.thickness : link.rim.y - survey.thickness;
+                const to = link.rim === undefined || boxes[index].round !== true ? box.y1 + rim + survey.thickness : link.rim.y + survey.thickness;
+
+                drawUpright(link.at, link.side === "top" ? Math.min(from, middle) : middle, link.side === "top" ? middle : Math.max(to, middle));
                 uprights.push(link.at);
             }
         }

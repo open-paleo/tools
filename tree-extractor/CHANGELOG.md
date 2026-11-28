@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Where two pies overlap, the outline of one is no longer taken for lines that meet the
+  other: a line met inside the neighboring pie is kept only when it comes out of the
+  neighbor's far side or goes on clear of it. The two edges of a tip's square set hard
+  against a pie are one branch, and an upright is drawn from where its line met the rim.
 - A pie on a node is met by a branch that leaves along its edge, level from its top or its
   foot, and by a stub that ends at once in the tip's own dot. Neither showed as a line at
   the rim, and a pie met so by its branches was taken for a disc on its stem alone.
