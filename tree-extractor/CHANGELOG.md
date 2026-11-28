@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Small pies on a pale gray ground are found: bands of light gray down a figure were
+  solid ink to the search, and a pie on one was no piece of its own. A piece of a pie's
+  size that fails the tests of a disc by its shape is taken by its outline, and a branch
+  that grazes a small pie's edge is met.
+- The tracer keeps an upright as short as the shortest the pie step drew at a node. Where
+  pale bars along the branches make each branch a tall box, uprights under one and a half
+  such boxes were dropped, and with them the nodes of sister tips a row apart.
 - Among overlapping pies: a pie the squares place a quarter of a radius off is put where
   its outline is; a pie drawn over two others is found by its whole outline; a line met
   on two overlapping pies is the branch of the one it leaves nearer the middle of; and

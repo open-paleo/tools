@@ -83,6 +83,12 @@ export type NodeBoxResult = {
      * Number of discs on nodes, pie charts and the like, read as junctions.
      */
     pies: number;
+
+    /**
+     * Length of the shortest upright drawn for a pie's node, or infinity with no pie: the
+     * tracer must not take a shorter vertical than this for too short to be a node's.
+     */
+    shortestUpright: number;
 };
 
 /**
@@ -233,9 +239,9 @@ type BoxSurvey = {
  * @param image - The figure.
  * @returns The boxes, possibly none.
  */
-export function findLetteredBoxes(image: RgbaImage): Array<LetteredBox>
+export function findLetteredBoxes(image: RgbaImage, smallDiscs = false): Array<LetteredBox>
 {
-    return surveyBoxes(image).boxes;
+    return surveyBoxes(image, smallDiscs).boxes;
 }
 
 /**
@@ -345,9 +351,20 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
     // left out there too, a box of Vila 2022 was lost with the bar across it.
     const bare = new Uint8Array(count);
 
+    // Nor in a pale gray ground: bands of light gray laid down the figure for the stages of
+    // a time scale are solid ink by the measure above, and a pie that stands on one is no
+    // piece of its own (Zhang 2024, the pies of seven sister pairs, each on a band, none
+    // found). Pale and without hue, it is ground to a disc as white is.
     for (let index = 0; index < count; index++)
     {
-        bare[index] = plain[index] === 1 ? 0 : solid[index];
+        const offset = 4 * index;
+        const luminance = 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2];
+        const chroma = Math.max(data[offset], data[offset + 1], data[offset + 2]) - Math.min(data[offset], data[offset + 1], data[offset + 2]);
+
+        // Only where small pies are looked for: at the usual size the pale fringe of every
+        // edge is of that tone too, and without it the pies of Poole 2022 and Fanti 2015
+        // were cut otherwise and read worse.
+        bare[index] = plain[index] === 1 || (smallDiscs && luminance >= 200 && chroma < 12) ? 0 : solid[index];
     }
 
     const opened = openMask(solid, width, height, size);
@@ -398,6 +415,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
     const discLabels = new Uint8Array(count);
     const discs = new Array<LetteredBox>();
     const clumps = new Array<Box>();
+    const doubted = new Array<Box>();
     const tint = new Uint8Array(count);
 
     // Tinted is anything solid that is not black: a dark green sector is dark and tinted.
@@ -476,6 +494,12 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         if (!cornered && wide >= discSize && wide <= 8 * size && 5 * wide >= 4 * tall && 5 * tall >= 4 * wide && area >= 0.68 * boxArea && area <= 0.93 * boxArea && tinted >= 0.3 * boxArea)
         {
             discs.push({ box, links: [], round: true, radius: measureRadius(box) });
+        }
+        else if (smallDiscs && wide >= discSize && wide <= 8 * size && 5 * wide >= 4 * tall && 5 * tall >= 4 * wide && area >= 0.5 * boxArea)
+        {
+            // The size and the proportions of a disc, and not taken for one: kept to be
+            // looked at again by its rim, once the sizes of the figure's pies are known.
+            doubted.push(box);
         }
         else if (wide >= size && tall >= size && wide <= 16 * size && tall <= 16 * size && area >= 0.2 * boxArea && tinted >= 0.2 * boxArea)
         {
@@ -558,6 +582,48 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         return false;
     }
 
+    // Counts the bearings around a point, of 72, on which dark ink lies at a radius: the
+    // outline of a pie centered there.
+    const bearings = 72;
+
+    function countRimAt(x: number, y: number, radius: number): number
+    {
+        let met = 0;
+
+        for (let bearing = 0; bearing < bearings; bearing++)
+        {
+            const angle = (2 * Math.PI * bearing) / bearings;
+            let dark = false;
+
+            for (let offset = -3; offset <= 1 && !dark; offset++)
+            {
+                dark = isDark(Math.round(x + (radius + offset) * Math.cos(angle)), Math.round(y + (radius + offset) * Math.sin(angle)));
+            }
+
+            met += dark ? 1 : 0;
+        }
+
+        return met;
+    }
+
+    // A small pie may fail the tests of a disc by its shape alone: a dark sector cut out of
+    // it, or the corners that a disc of a dozen pixels fills when opened. Its outline is a
+    // ring all the same. A piece of a disc's size and proportions, of the size of the pies
+    // found, with dark ink at its own radius on seven tenths of the compass, is a pie
+    // (Zhang 2024, the small pies at the nodes of its sister pairs, none of them found and
+    // the two tips of each lost).
+    for (const box of radii.length >= 5 ? doubted : [])
+    {
+        const radius = measureRadius(box);
+        const centerX = Math.round((box.x0 + box.x1 - 1) / 2);
+        const centerY = Math.round((box.y0 + box.y1 - 1) / 2);
+
+        if (isKnownRadius(radius) && 10 * countRimAt(centerX, centerY, radius) >= 7 * bearings)
+        {
+            discs.push({ box, links: [], round: true, radius });
+        }
+    }
+
     for (const clump of radii.length >= 5 && !smallDiscs ? clumps : [])
     {
         if (clump.x1 - clump.x0 > 5 * widest || clump.y1 - clump.y0 > 5 * widest)
@@ -624,27 +690,9 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         // chain, none of them found and six tips lost with them).
         const known = [...radii].sort(compareNumbers);
         const typical = known[Math.floor(known.length / 2)];
-        const bearings = 72;
-
-        // Counts the bearings around a point on which dark ink lies at the pie radius.
         function countRim(x: number, y: number): number
         {
-            let met = 0;
-
-            for (let bearing = 0; bearing < bearings; bearing++)
-            {
-                const angle = (2 * Math.PI * bearing) / bearings;
-                let dark = false;
-
-                for (let offset = -3; offset <= 1 && !dark; offset++)
-                {
-                    dark = isDark(Math.round(x + (typical + offset) * Math.cos(angle)), Math.round(y + (typical + offset) * Math.sin(angle)));
-                }
-
-                met += dark ? 1 : 0;
-            }
-
-            return met;
+            return countRimAt(x, y, typical);
         }
 
         if (parts.length < 2 || chained)
@@ -1074,7 +1122,29 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
                 // Well longer than a line is broad: a run a pixel or two over is a line met a
                 // little aslant, which the figure may read by its other lines already (Fanti
                 // 2015 fig. 23, runs of 8 against 7, two splits lost with them taken so).
-                if (count - runStart > longest && count - runStart <= tangentLimit && atFirst !== atLast)
+                // Around a small pie the ring is short, and a branch along the edge is in it
+                // for no longer than a line is broad; further out it is found a good way
+                // round, where a line straight out would be found at once. A run with nothing
+                // straight out of it, and ink further out within an eighth of the compass past
+                // one end only, is such a branch too (Zhang 2024, the lower tip of a pair).
+                let pastFirst = false;
+                let pastLast = false;
+
+                for (let offset = 0; smallDiscs && !onward && offset <= Math.round(steps / 8); offset++)
+                {
+                    pastFirst = pastFirst || far[(first - offset + steps) % steps] === 1;
+                    pastLast = pastLast || far[(last + offset) % steps] === 1;
+                }
+
+                const grazing = smallDiscs && !onward && count - runStart <= longest && pastFirst !== pastLast;
+
+                if (grazing)
+                {
+                    atFirst = pastFirst;
+                    atLast = pastLast;
+                }
+
+                if ((grazing || count - runStart > longest) && count - runStart <= tangentLimit && atFirst !== atLast)
                 {
                     const end = atFirst ? first : last;
                     const angle = (2 * Math.PI * end) / steps;
@@ -1705,7 +1775,7 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
 
     if (!ranged && !pied)
     {
-        return { image, nodes: 0, bars: 0, pies: 0 };
+        return { image, nodes: 0, bars: 0, pies: 0, shortestUpright: Infinity };
     }
 
     for (let index = 0; index < boxes.length; index++)
@@ -1771,9 +1841,30 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         paint(x0 - half, y - half, x1 + half, y - half + survey.thickness - 1, 0);
     }
 
+    // The uprights drawn for one pie, from the highest to the lowest, are its node's
+    // upright; the shortest over the figure is kept for the caller.
+    let spanTop = Infinity;
+    let spanBottom = -Infinity;
+    let shortestUpright = Infinity;
+
+    let counted = false;
+
+    function closeSpan(): void
+    {
+        if (counted && spanBottom - spanTop > 2 * survey.thickness)
+        {
+            shortestUpright = Math.min(shortestUpright, spanBottom - spanTop);
+        }
+
+        spanTop = Infinity;
+        spanBottom = -Infinity;
+    }
+
     function drawUpright(x: number, y0: number, y1: number): void
     {
         paint(x - half, y0 - half, x - half + survey.thickness - 1, y1 + half, 0);
+        spanTop = Math.min(spanTop, y0);
+        spanBottom = Math.max(spanBottom, y1);
     }
 
     // The bars and bands behind the drawing go first, then the boxes; the lines are drawn
@@ -1896,6 +1987,10 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
             continue;
         }
 
+        // The span of the node before is closed; a box's uprights are not counted.
+        closeSpan();
+        counted = boxes[index].round === true;
+
         // The uprights first: each line through the top or the bottom runs in to the
         // middle, and two at one place make one upright through the box.
         const uprights = new Array<number>();
@@ -2017,5 +2112,7 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         }
     }
 
-    return { image: { width, height, data }, nodes, bars, pies };
+    closeSpan();
+
+    return { image: { width, height, data }, nodes, bars, pies, shortestUpright: pies > 0 ? shortestUpright : Infinity };
 }

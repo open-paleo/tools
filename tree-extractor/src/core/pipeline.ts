@@ -2694,7 +2694,12 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
 
     thicknesses.sort(compareNumbers);
     const thickest = thicknesses.length === 0 ? thickness : thicknesses[Math.floor(thicknesses.length * 0.9)];
-    const minVerticalRun = Math.max(parameters.minVerticalRun, 2 * thickness, Math.round(1.5 * thickest) + 1);
+    // The uprights the pie step drew at the nodes are nodes' uprights whatever their
+    // length: where pale bars laid along the branches make every branch a box 29 pixels
+    // tall, the measure above is 44, and the node of two sister tips a row apart, 33
+    // pixels, was dropped with both its tips (Zhang 2024, seven sister pairs).
+    const longestNeeded = Math.max(parameters.minVerticalRun, 2 * thickness, Math.round(1.5 * thickest) + 1);
+    const minVerticalRun = Number.isFinite(boxed.shortestUpright) && quarterTurns === 0 ? Math.min(longestNeeded, Math.max(parameters.minVerticalRun, 2 * thickness, Math.floor(boxed.shortestUpright) - 2)) : longestNeeded;
 
     // A support label drawn over a branch with a white background box can hide up to its own
     // width of line; horizontal pieces are rejoined across that much, verticals across far less.
