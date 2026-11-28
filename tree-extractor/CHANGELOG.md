@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A pie run together with bars, the pale bar of its node's age or the bars of tips, is
+  found by its rim: a point inside solid ink with dark ink at the pies' radius on three
+  quarters of the compass. A strip too thin to hold a pie is no clump of pies, whatever a
+  hatched band puts around it.
+- A branch that leaves a pie by a stub of a few pixels and turns level under the outer ring
+  is met. Two pies that touch and have a branch drawn round a corner between them are
+  joined by the branch alone.
 - A tip whose dot stands against the pie of its node, with no line between or a stub of a
   few pixels, is read: the dot is met as a small round piece of ink that runs into the
   pie's, and its branch is drawn from the node to the dot's far edge. The last digit of a

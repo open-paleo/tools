@@ -443,6 +443,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
     const discs = new Array<LetteredBox>();
     const clumps = new Array<Box>();
     const doubted = new Array<Box>();
+    const sprawls = new Array<Box>();
     const tint = new Uint8Array(count);
 
     // Tinted is anything solid that is not black: a dark green sector is dark and tinted.
@@ -533,6 +534,12 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
             // A fifth of its square is enough: pies in a chain down a slope fill little of
             // the square the chain spans (Poole 2022 fig. 9, five of them and 28 percent).
             clumps.push(box);
+        }
+        else if (!smallDiscs && wide >= size && tall >= size && area >= 0.2 * boxArea && tinted >= 0.2 * boxArea)
+        {
+            // Larger than any clump of pies: pies run together with the bars of tips and
+            // of node ages, looked through for whole rims alone.
+            sprawls.push(box);
         }
     }
 
@@ -651,9 +658,26 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         }
     }
 
+    // The radius of the smallest pie found whole.
+    let slightest = Infinity;
+
+    for (const radius of radii)
+    {
+        slightest = Math.min(slightest, radius);
+    }
+
     for (const clump of radii.length >= 5 && !smallDiscs ? clumps : [])
     {
         if (clump.x1 - clump.x0 > 5 * widest || clump.y1 - clump.y0 > 5 * widest)
+        {
+            sprawls.push(clump);
+            continue;
+        }
+
+        // Too thin to hold a pie: a bar of a node's age across a hatched band is a piece
+        // of that size, and the hatching puts dark ink at any radius around any point of
+        // it (Sallam 2018, seven pies read into a strip 33 pixels tall).
+        if (Math.min(clump.x1 - clump.x0, clump.y1 - clump.y0) < 1.5 * slightest)
         {
             continue;
         }
@@ -876,6 +900,71 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
                 discs.push(part);
             }
         }
+        else
+        {
+            // Unless its rim is whole: one pie with a bar across it is a piece of that
+            // kind, and is looked for as the pies of the larger pieces are.
+            sprawls.push(clump);
+        }
+    }
+
+    // A pie run together with bars, the pale bar of its node's age behind it or the bars
+    // of tips beside it, is no piece of its own and no clump of pies. It is whole all the
+    // same, drawn over the bars: a point inside solid ink with dark ink at the pies'
+    // radius on three quarters of the compass is its middle (Sallam 2018, eight of
+    // nineteen pies, each on a bar that a hatched band or another bar kept from being
+    // told apart as a plain strip).
+    for (const sprawl of radii.length >= 5 && !smallDiscs ? sprawls : [])
+    {
+        const known = [...radii].sort(compareNumbers);
+        const typical = known[Math.floor(known.length / 2)];
+        const least = Math.floor(0.5 * typical);
+        const rims = new Array<Array<number>>();
+
+        if (Math.min(sprawl.x1 - sprawl.x0, sprawl.y1 - sprawl.y0) < 1.5 * slightest)
+        {
+            continue;
+        }
+
+        for (let y = sprawl.y0; y < sprawl.y1; y += 2)
+        {
+            for (let x = sprawl.x0; x < sprawl.x1; x += 2)
+            {
+                if (round[y * width + x] === 0 || measureSquareAt(x, y, least) < least)
+                {
+                    continue;
+                }
+
+                const met = countRimAt(x, y, typical);
+
+                if (4 * met >= 3 * bearings)
+                {
+                    rims.push([met, x, y]);
+                }
+            }
+        }
+
+        rims.sort(compareRims);
+
+        for (const [, x, y] of rims)
+        {
+            let taken = false;
+
+            for (const disc of discs)
+            {
+                const discX = (disc.box.x0 + disc.box.x1 - 1) / 2;
+                const discY = (disc.box.y0 + disc.box.y1 - 1) / 2;
+
+                taken = taken || (x - discX) * (x - discX) + (y - discY) * (y - discY) < 0.36 * typical * typical;
+            }
+
+            if (!taken)
+            {
+                const radius = Math.round(typical) - 3;
+
+                discs.push({ box: { x0: x - radius, y0: y - radius, x1: x + radius + 1, y1: y + radius + 1 }, links: [], round: true, radius: radius + 3 });
+            }
+        }
     }
 
     for (let start = 0; start < count; start++)
@@ -1082,10 +1171,13 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         const steps = Math.max(16, Math.round(2 * Math.PI * (radius + 3)));
         const near = new Uint8Array(steps);
         const far = new Uint8Array(steps);
+        const between = new Uint8Array(steps);
 
         for (let step = 0; step < steps; step++)
         {
             const angle = (2 * Math.PI * step) / steps;
+
+            between[step] = isDark(Math.round(centerX + (radius + 7) * Math.cos(angle)), Math.round(centerY + (radius + 7) * Math.sin(angle))) ? 1 : 0;
 
             near[step] = isDark(Math.round(centerX + (radius + 3) * Math.cos(angle)), Math.round(centerY + (radius + 3) * Math.sin(angle))) ? 1 : 0;
             far[step] = isDark(Math.round(centerX + (radius + 10) * Math.cos(angle)), Math.round(centerY + (radius + 10) * Math.sin(angle))) ? 1 : 0;
@@ -1122,10 +1214,25 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
                 const middle = (origin + Math.round((runStart + count - 1) / 2)) % steps;
                 let onward = false;
 
+                // Further out, or between the two rings: a line may leave by a stub of a few
+                // pixels and turn level at once, under the outer ring (Sallam 2018, both
+                // branches of a pie, turned 9 pixels off its rim where the ring is at 13).
+                // Such a line lies along the ring between for a stretch, where one that
+                // crosses it, a stroke of hatching or the edge of a dot, is in it for a
+                // few steps.
+                let along = 0;
+
                 for (let offset = -aside; offset <= aside; offset++)
                 {
                     onward = onward || far[(middle + offset + steps) % steps] === 1;
                 }
+
+                for (let offset = -2 * aside; offset <= 2 * aside && !smallDiscs; offset++)
+                {
+                    along += between[(middle + offset + steps) % steps];
+                }
+
+                onward = onward || along >= aside + 2;
 
                 // A branch may leave a pie along its edge: level from the top of the rim or
                 // the foot of it, a tangent. The rim's circle then lies in the line for a
@@ -1243,6 +1350,67 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
                 lettered.links.splice(lettered.links.indexOf(blot), 1);
             }
         }
+    }
+
+    /**
+     * Tells whether dark ink lies at a point or within two pixels of it.
+     */
+    function isInkNear(x: number, y: number): boolean
+    {
+        let inked = false;
+
+        for (let offsetY = -2; offsetY <= 2 && !inked; offsetY++)
+        {
+            for (let offsetX = -2; offsetX <= 2 && !inked; offsetX++)
+            {
+                inked = isDark(x + offsetX, y + offsetY);
+            }
+        }
+
+        return inked;
+    }
+
+    /**
+     * Tells whether one line runs from a disc's top or foot round a corner into another
+     * disc's side: ink all the way from where the upright was met to the corner and from
+     * the corner to where the level line was met, and none on past the corner either
+     * way. A branch that runs on is a tee, the stem of something else (Poole 2022 fig. 9,
+     * pies down a staircase, each one's stem ending on the line under the one before).
+     */
+    function isCornerBetween(upright: BoxLink, level: BoxLink): boolean
+    {
+        if (upright.rim === undefined || level.rim === undefined)
+        {
+            return false;
+        }
+
+        const x = upright.at;
+        const y = level.at;
+        const down = y >= upright.rim.y ? 1 : -1;
+        const along = level.rim.x >= x ? 1 : -1;
+
+        if (Math.abs(y - upright.rim.y) < 4 || Math.abs(level.rim.x - x) < 4)
+        {
+            return false;
+        }
+
+        for (let at = upright.rim.y; at !== y; at += down)
+        {
+            if (!isInkNear(x, at))
+            {
+                return false;
+            }
+        }
+
+        for (let at = x; at !== level.rim.x; at += along)
+        {
+            if (!isInkNear(at, y))
+            {
+                return false;
+            }
+        }
+
+        return !isInkNear(x, y + 8 * down) && !isInkNear(x - 8 * along, y);
     }
 
     /**
@@ -1769,6 +1937,60 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         }
     }
 
+    // Two pies that touch may have a branch drawn between them all the same: out of the
+    // foot or the top of one, round a corner, and into the side of the other. The corner
+    // is the join, and the touching is where the drawing ran short of room; joined both
+    // ways, the two nodes made a ring (Sallam 2018, the pies of 0.05 and 0.12, and
+    // Diamantinasaurus lost from the second).
+    for (let first = 0; first < found.length; first++)
+    {
+        const one = found[first];
+
+        for (let at = one.links.length - 1; at >= 0 && one.round === true; at--)
+        {
+            const touch = one.links[at];
+            const other = touch.neighbor === null ? null : found[touch.neighbor];
+
+            if (other === null || other.round !== true)
+            {
+                continue;
+            }
+
+            let cornered = false;
+
+            for (const upright of one.links)
+            {
+                for (const level of other.links)
+                {
+                    if (upright.neighbor !== null || level.neighbor !== null || (upright.side !== "top" && upright.side !== "bottom") || (level.side !== "left" && level.side !== "right"))
+                    {
+                        continue;
+                    }
+
+                    cornered = cornered || isCornerBetween(upright, level);
+                }
+            }
+
+            for (const level of one.links)
+            {
+                for (const upright of other.links)
+                {
+                    if (upright.neighbor !== null || level.neighbor !== null || (upright.side !== "top" && upright.side !== "bottom") || (level.side !== "left" && level.side !== "right"))
+                    {
+                        continue;
+                    }
+
+                    cornered = cornered || isCornerBetween(upright, level);
+                }
+            }
+
+            if (cornered)
+            {
+                one.links.splice(at, 1);
+            }
+        }
+    }
+
     for (let first = 0; first < found.length; first++)
     {
         for (let second = 0; second < found.length; second++)
@@ -1822,6 +2044,18 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
     breadths.sort(compareNumbers);
 
     return { boxes: found, thin, plain, small: smallDiscs, thickness: breadths.length === 0 ? 3 : Math.max(2, breadths[Math.floor(breadths.length / 2)]) };
+}
+
+/**
+ * Orders rim counts, each a count with the point it was taken at, largest first.
+ *
+ * @param first - One count.
+ * @param second - Another.
+ * @returns Negative when the first is the larger.
+ */
+function compareRims(first: Array<number>, second: Array<number>): number
+{
+    return second[0] - first[0];
 }
 
 /**
