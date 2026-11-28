@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Pies that overlap by a third or more, in a chain, are found by their outlines: a middle
+  is a point with dark ink at the figure's pie radius around most of the compass. Where a
+  square was fitted around each middle it ran on into the next pie, and a chain down a
+  slope was not looked at for filling too little of its square.
 - Where two pies overlap, the outline of one is no longer taken for lines that meet the
   other: a line met inside the neighboring pie is kept only when it comes out of the
   neighbor's far side or goes on clear of it. The two edges of a tip's square set hard

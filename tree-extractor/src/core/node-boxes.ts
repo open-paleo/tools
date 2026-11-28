@@ -477,8 +477,10 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         {
             discs.push({ box, links: [], round: true, radius: measureRadius(box) });
         }
-        else if (wide >= size && tall >= size && wide <= 16 * size && tall <= 16 * size && area >= 0.45 * boxArea && tinted >= 0.3 * boxArea)
+        else if (wide >= size && tall >= size && wide <= 16 * size && tall <= 16 * size && area >= 0.2 * boxArea && tinted >= 0.2 * boxArea)
         {
+            // A fifth of its square is enough: pies in a chain down a slope fill little of
+            // the square the chain spans (Poole 2022 fig. 9, five of them and 28 percent).
             clumps.push(box);
         }
     }
@@ -558,10 +560,12 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
 
     for (const clump of radii.length >= 5 && !smallDiscs ? clumps : [])
     {
-        if (clump.x1 - clump.x0 > 3 * widest || clump.y1 - clump.y0 > 3 * widest)
+        if (clump.x1 - clump.x0 > 5 * widest || clump.y1 - clump.y0 > 5 * widest)
         {
             continue;
         }
+
+        const chained = clump.x1 - clump.x0 > 3 * widest || clump.y1 - clump.y0 > 3 * widest;
 
         const most = Math.ceil(Math.max(clump.x1 - clump.x0, clump.y1 - clump.y0) / 2);
         const peaks = new Array<Array<number>>();
@@ -609,6 +613,74 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
             if (!taken && isKnownRadius(radius + 3) && fitsDisc(x, y, radius - 2))
             {
                 parts.push({ box: { x0: x - radius, y0: y - radius, x1: x + radius + 1, y1: y + radius + 1 }, links: [], round: true, radius: radius + 3 });
+            }
+        }
+
+        // Pies that overlap by a third or more leave no place where a square fits one pie
+        // alone: around each middle the square runs on into the next. They are then found
+        // by their rims. Each pie is outlined in dark ink, whole on the pie drawn last and
+        // in arcs on those under it, and a middle is a point with such ink at one of the
+        // known radii around most of the compass (Poole 2022 fig. 9, five pies in a
+        // chain, none of them found and six tips lost with them).
+        if (parts.length < 2 || chained)
+        {
+            const rims = new Array<Array<number>>();
+            const known = [...radii].sort(compareNumbers);
+            const typical = known[Math.floor(known.length / 2)];
+            const bearings = 72;
+
+            for (let y = clump.y0; y < clump.y1; y += 2)
+            {
+                for (let x = clump.x0; x < clump.x1; x += 2)
+                {
+                    if (round[y * width + x] === 0)
+                    {
+                        continue;
+                    }
+
+                    let met = 0;
+
+                    for (let bearing = 0; bearing < bearings; bearing++)
+                    {
+                        const angle = (2 * Math.PI * bearing) / bearings;
+                        let dark = false;
+
+                        for (let offset = -3; offset <= 1 && !dark; offset++)
+                        {
+                            dark = isDark(Math.round(x + (typical + offset) * Math.cos(angle)), Math.round(y + (typical + offset) * Math.sin(angle)));
+                        }
+
+                        met += dark ? 1 : 0;
+                    }
+
+                    if (2 * met >= bearings)
+                    {
+                        rims.push([met, x, y]);
+                    }
+                }
+            }
+
+            rims.sort(comparePeaks);
+            parts.length = 0;
+
+            for (const [, x, y] of rims)
+            {
+                let taken = false;
+
+                for (const part of parts)
+                {
+                    const partX = (part.box.x0 + part.box.x1 - 1) / 2;
+                    const partY = (part.box.y0 + part.box.y1 - 1) / 2;
+
+                    taken = taken || (x - partX) * (x - partX) + (y - partY) * (y - partY) < 0.25 * typical * typical;
+                }
+
+                if (!taken)
+                {
+                    const radius = Math.round(typical) - 3;
+
+                    parts.push({ box: { x0: x - radius, y0: y - radius, x1: x + radius + 1, y1: y + radius + 1 }, links: [], round: true, radius: radius + 3 });
+                }
             }
         }
 
