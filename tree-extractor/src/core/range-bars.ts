@@ -45,20 +45,27 @@ export function carryTipsThroughBars(document: ExtractionDocument, image: RgbaIm
         let end = x;
         let misses = 0;
         let first = -1;
+        let last = -1;
 
         if (y - apart < 0 || y + apart >= height)
         {
             return x;
         }
 
-        for (let column = x + 2; column < width && misses <= 2; column++)
+        // A bar may be shaded: white at the branch's end, darkening to black and fading to
+        // white again before the name (Herne 2019, four tips whose names stand past such
+        // bars). It is then of no one color, but changes little from one pixel to the
+        // next, where lettering changes at once; and it begins a little way past the
+        // branch's end, where its shade first tells from the ground.
+        for (let column = x + 2; column < width && misses <= (first < 0 ? apart : 2); column++)
         {
             const offset = 4 * (y * width + column);
-            const steady = first < 0 || Math.abs(data[offset] - data[first]) + Math.abs(data[offset + 1] - data[first + 1]) + Math.abs(data[offset + 2] - data[first + 2]) < barContrast;
+            const steady = first < 0 || Math.abs(data[offset] - data[last]) + Math.abs(data[offset + 1] - data[last + 1]) + Math.abs(data[offset + 2] - data[last + 2]) < barContrast;
 
             if (steady && differ(column, y, y - apart) && differ(column, y, y + apart))
             {
                 first = first < 0 ? offset : first;
+                last = offset;
                 end = column;
                 misses = 0;
             }

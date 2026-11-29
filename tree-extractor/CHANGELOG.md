@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A tip is carried through a shaded bar to the name past it, as through a bar of one
+  color: a bar that fades from white to black and back is followed by its gradual change,
+  and may begin a little past the branch's end.
 - A nest of dashed lines that meet one another at corners, the ghost lineages at the base
   of a time tree, is drawn solid in both directions. A dashed line is kept when each end
   meets ink and one of them stops at a kept dashed line running the other way; the
