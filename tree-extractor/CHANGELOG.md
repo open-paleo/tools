@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.20.0 (2026-11-29)
+
 - Names set in bold colored type in rows so close that letters run together are read from
   their first letter: a piece of ink taller than a row, mostly white and no broader than
   two letters is lettering, where it was taken for what is left of a range bar and the

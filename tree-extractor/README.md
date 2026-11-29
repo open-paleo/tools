@@ -42,7 +42,7 @@ diagrams drawn on a slant with no rectangular branches, a cladogram drawn as a V
 root, and a tree whose names stand beside pictures and not at its branch ends. Eight more
 were picked for a feature, four for marks for character changes drawn on the branches and
 four for pie charts set on the nodes, and count in no estimate. Over all 303 figures with
-gold trees the pipeline now names 9,414 of 9,960 tips, and 117 figures come out identical.
+gold trees the pipeline now names 9,494 of 9,960 tips, and 119 figures come out identical.
 Five of the cases are read with a person's help, as the tool is meant to be used on such
 figures: two with areas beside the tree left out, three with their colored ground lifted.
 
