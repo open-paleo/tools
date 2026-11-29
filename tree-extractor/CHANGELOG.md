@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A name that a rule runs through, a line of a time grid or the side of a frame, is one
+  name: two pieces of a row join across a gap a letter wider than a word's when a column
+  in the gap is ink for nine tenths of the image's height and a letter touches it on each
+  side.
 - A branch that turns level a few pixels off a pie's rim, and so lies along the ring that
   is sampled, is met on pies of the usual size as on small ones. An outlined bar three
   times as long as it is thick is a tip's bar, where four times was asked.

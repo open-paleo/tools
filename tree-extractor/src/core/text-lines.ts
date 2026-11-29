@@ -424,14 +424,67 @@ function selectGlyphs(components: Array<Component>, plausible: Array<boolean>, g
 }
 
 /**
+ * Tells whether a rule runs down between two pieces of a row: a column in the gap between
+ * them that is ink for nine tenths of the image's height. At half, the backbone of a tall
+ * tree was a rule, and a support value left of it was joined to the name right of it
+ * (Poropat 2014, Zaher 2011 and Zhou 2026, a name each).
+ *
+ * @param lineArt - All the ink.
+ * @param first - One piece of the row.
+ * @param second - The other.
+ * @returns True when such a rule stands in the gap.
+ */
+function isRuledBetween(lineArt: Mask, first: OpenLine, second: OpenLine): boolean
+{
+    const from = Math.min(first.x1, second.x1);
+    const to = Math.max(first.x0, second.x0);
+    for (let x = Math.max(0, from); x < Math.min(lineArt.width, to); x++)
+    {
+        // Counted down the whole column, not followed: a thin rule is gray in places,
+        // and broken where it passes a pie.
+        let run = 0;
+
+        for (let y = 0; y < lineArt.height; y++)
+        {
+            run += lineArt.data[y * lineArt.width + x];
+        }
+
+        if (10 * run < 9 * lineArt.height)
+        {
+            continue;
+        }
+
+        // And a letter touches it on each side: the rule runs through a word. Two names
+        // either side of a rule, with white between each and the rule, are two (Zaher
+        // 2011, a name lost with two columns of names joined across a rule).
+        let onLeft = false;
+        let onRight = false;
+
+        for (let y = Math.max(first.y0, second.y0); y < Math.min(first.y1, second.y1); y++)
+        {
+            onLeft = onLeft || (x >= 4 && (lineArt.data[y * lineArt.width + x - 3] === 1 || lineArt.data[y * lineArt.width + x - 4] === 1));
+            onRight = onRight || (x + 4 < lineArt.width && (lineArt.data[y * lineArt.width + x + 3] === 1 || lineArt.data[y * lineArt.width + x + 4] === 1));
+        }
+
+        if (onLeft && onRight)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * Clusters glyphs into rows of text.
  *
  * @param glyphs - Glyphs sorted left to right.
  * @param uprights - Thin uprights that may extend a row but never start one.
  * @param glyphHeight - Glyph height in pixels, which scales every tolerance.
+ * @param lineArt - All the ink, for the rules that run through a row; null to skip.
  * @returns Open lines, merged where a tall fused component bridges two pieces of a row.
  */
-function clusterIntoLines(glyphs: Array<Component>, uprights: Array<Component>, glyphHeight: number): Array<OpenLine>
+function clusterIntoLines(glyphs: Array<Component>, uprights: Array<Component>, glyphHeight: number, lineArt: Mask | null = null): Array<OpenLine>
 {
     const lines = new Array<OpenLine>();
     const tallGlyphs = new Array<Component>();
@@ -556,7 +609,13 @@ function clusterIntoLines(glyphs: Array<Component>, uprights: Array<Component>, 
                 const second = lines[other];
                 const gap = Math.max(second.x0 - first.x1, first.x0 - second.x1);
 
-                if (Math.abs(first.center - second.center) < 0.5 * glyphHeight && gap < 1.6 * glyphHeight)
+                // A rule ruled down the figure through a name takes the letter it runs
+                // through with it, and leaves a gap a letter wider than a word's (Poole
+                // 2022 fig. 9, Orodromeus read as "Or" with "dromeus" left over, 44
+                // pixels apart where 43 join).
+                const ruled = lineArt !== null && gap >= 1.6 * glyphHeight && gap < 2.6 * glyphHeight && Math.abs(first.center - second.center) < 0.5 * glyphHeight && isRuledBetween(lineArt, first, second);
+
+                if (Math.abs(first.center - second.center) < 0.5 * glyphHeight && (gap < 1.6 * glyphHeight || ruled))
                 {
                     first.glyphs.push(...second.glyphs);
                     first.centers.push(...second.centers);
@@ -753,7 +812,7 @@ export function detectTextLines(ink: Mask, options: TextLineOptions): TextDetect
     heights.sort(compareNumbers);
     let glyphHeight = heights.length === 0 ? 12 : heights[Math.floor(heights.length * 0.7)];
     let selected = selectGlyphs(components, plausible, glyphHeight);
-    let lines = clusterIntoLines(selected.glyphs, selected.uprights, glyphHeight);
+    let lines = clusterIntoLines(selected.glyphs, selected.uprights, glyphHeight, ink);
     const pitch = estimateRowPitch(lines, glyphHeight);
     const floor = pitch === null ? 0 : Math.round(0.45 * pitch);
     let fragmented = floor > glyphHeight + 1 && options.rowsFarApart !== true;
@@ -770,7 +829,7 @@ export function detectTextLines(ink: Mask, options: TextLineOptions): TextDetect
         // trees lost every name (Turner 2012 figs. 1 and 5).
         const before = countRows(lines, glyphHeight);
         const floored = selectGlyphs(components, plausible, floor);
-        const flooredLines = clusterIntoLines(floored.glyphs, floored.uprights, floor);
+        const flooredLines = clusterIntoLines(floored.glyphs, floored.uprights, floor, ink);
 
         if (options.keepRows !== true || 2 * countRows(flooredLines, floor) >= before)
         {
