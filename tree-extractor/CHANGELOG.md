@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Names set in bold colored type in rows so close that letters run together are read from
+  their first letter: a piece of ink taller than a row, mostly white and no broader than
+  two letters is lettering, where it was taken for what is left of a range bar and the
+  row begun after it. A row is joined across such a piece, and run back over one.
 - A tip is carried through a shaded bar to the name past it, as through a bar of one
   color: a bar that fades from white to black and back is followed by its gradual change,
   and may begin a little past the branch's end.

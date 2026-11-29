@@ -106,6 +106,12 @@ type OpenLine = {
      * Bottom edge.
      */
     y1: number;
+
+    /**
+     * Where the row begins once it is run back over lettering that was no glyph; unset
+     * where it was not.
+     */
+    backTo?: number;
 };
 
 /**
@@ -161,7 +167,14 @@ function measureTextBox(line: OpenLine, glyphHeight: number, markerMask: Mask | 
         // colored fill is a fat marker, and a glyph as wide as a bar lying mostly on one is one,
         // unless the marker goes on all around it: then it is a letter on a colored panel.
         const filled = glyph.area >= 0.85 * width * height && (height >= 0.8 * glyphHeight || width >= 1.5 * glyphHeight);
-        const solid = width >= 1.2 * glyphHeight && (filled || (markerMask !== undefined && liesOnMarker(markerMask, glyph, glyphHeight)));
+        // Not a piece taller than a row and mostly white: two letters of names set in bold
+        // colored type, one over the other and run together, lie on the "marker" that
+        // their own color makes, and are letters (Dalman 2025, the first letters of seven
+        // names taken for bars and their rows begun after them).
+        // And no broader than two letters: what is left of an outlined bar is as tall and
+        // as white, and five letters long (Gonzalez Riga 2018, a name lost with it kept).
+        const fused = height > 1.8 * glyphHeight && width <= 2.5 * glyphHeight && 2 * glyph.area < width * height;
+        const solid = width >= 1.2 * glyphHeight && (filled || (!fused && markerMask !== undefined && liesOnMarker(markerMask, glyph, glyphHeight)));
 
         if (!solid)
         {
@@ -196,6 +209,12 @@ function measureTextBox(line: OpenLine, glyphHeight: number, markerMask: Mask | 
             x0 = Math.min(x0, glyph.box.x0);
             x1 = Math.max(x1, glyph.box.x1);
         }
+    }
+
+    // Run back over lettering lost before it, where no block stands in the row.
+    if (Number.isFinite(x0) && block === null && line.backTo !== undefined)
+    {
+        x0 = Math.min(x0, line.backTo);
     }
 
     return Number.isFinite(x0) ? { x0, y0: line.y0, x1, y1: line.y1 } : { x0: line.x0, y0: line.y0, x1: line.x1, y1: line.y1 };
@@ -476,15 +495,153 @@ function isRuledBetween(lineArt: Mask, first: OpenLine, second: OpenLine): boole
 }
 
 /**
+ * Finds the lettering lost to the rows: pieces of ink too tall for a glyph, up to six
+ * glyphs, and under three quarters ink. Letters of rows set close run together into such pieces, one
+ * over the other. A bar is as large and solid; the tree itself is far larger. Tried on all
+ * the ink, a row ran back over the end of its own branch and two pieces joined across a
+ * stub, and 170 names were lost over 40 figures.
+ *
+ * @param ink - All the ink.
+ * @param components - Its connected pieces.
+ * @param labels - Component label of every pixel.
+ * @param glyphHeight - Glyph height in pixels.
+ * @returns A mask of those pieces.
+ */
+function findLostLettering(ink: Mask, components: Array<Component>, labels: Int32Array, glyphHeight: number): Mask
+{
+    const lost: Mask = { width: ink.width, height: ink.height, data: new Uint8Array(ink.width * ink.height) };
+
+    for (let index = 0; index < components.length; index++)
+    {
+        const { box, area } = components[index];
+        const wide = box.x1 - box.x0;
+        const tall = box.y1 - box.y0;
+
+        if (tall <= 1.8 * glyphHeight || tall > 6 * glyphHeight || wide > 12 * glyphHeight || 4 * area >= 3 * wide * tall)
+        {
+            continue;
+        }
+
+        for (let y = box.y0; y < box.y1; y++)
+        {
+            for (let x = box.x0; x < box.x1; x++)
+            {
+                lost.data[y * ink.width + x] = labels[y * ink.width + x] === index + 1 ? 1 : 0;
+            }
+        }
+    }
+
+    return lost;
+}
+
+/**
+ * Runs a row back over the lettering before it that was no glyph. In rows set close the
+ * first letters of a name run into the name above or below, a piece of ink too large for a
+ * letter, and the row begins some letters in: too far from the end of its branch to be its
+ * name (Dalman 2025, "frons coahuilensis" 109 pixels from the tip of Velafrons).
+ *
+ * The row runs back while columns of ink half its height tall keep coming, a letter's
+ * breadth apart at the most. A branch is a line's breadth tall and ends the run; a bar
+ * before a name is tall for longer than any letter is broad, and the row is then left
+ * where it was.
+ *
+ * @param line - The row, changed in place.
+ * @param ink - The ink of lettering lost to the rows.
+ * @param glyphHeight - Glyph height in pixels.
+ */
+function extendOverLettering(line: OpenLine, ink: Mask, glyphHeight: number): void
+{
+    const top = Math.max(0, line.y0);
+    const bottom = Math.min(ink.height, line.y1);
+    const band = bottom - top;
+    let start = line.x0;
+    let gap = 0;
+    let solid = 0;
+
+    if (band < 0.6 * glyphHeight || line.glyphs.length < 3)
+    {
+        return;
+    }
+
+    for (let x = line.x0 - 1; x >= Math.max(0, line.x0 - 10 * glyphHeight); x--)
+    {
+        let inked = 0;
+
+        for (let y = top; y < bottom; y++)
+        {
+            inked += ink.data[y * ink.width + x];
+        }
+
+        solid = 10 * inked >= 9 * band ? solid + 1 : 0;
+
+        if (solid > 1.2 * glyphHeight)
+        {
+            return;
+        }
+
+        if (2 * inked >= band)
+        {
+            start = x;
+            gap = 0;
+        }
+        else if (++gap > 0.8 * glyphHeight)
+        {
+            break;
+        }
+    }
+
+    if (start < line.x0)
+    {
+        line.backTo = start;
+        line.x0 = start;
+    }
+}
+
+/**
+ * Tells whether the gap between two pieces of a row holds lettering: in most of its columns
+ * the ink stands half the row's height or more. A branch between a value and a name is ink
+ * all the way too, and a line's breadth tall.
+ *
+ * @param ink - The ink of lettering lost to the rows.
+ * @param first - One piece of the row.
+ * @param second - The other.
+ * @returns True when the gap is lettered.
+ */
+function isLetteredBetween(ink: Mask, first: OpenLine, second: OpenLine): boolean
+{
+    const from = Math.min(first.x1, second.x1);
+    const to = Math.max(first.x0, second.x0);
+    const top = Math.max(0, Math.min(first.y0, second.y0));
+    const bottom = Math.min(ink.height, Math.max(first.y1, second.y1));
+    let tall = 0;
+
+    for (let x = Math.max(0, from); x < Math.min(ink.width, to); x++)
+    {
+        let inked = 0;
+
+        for (let y = top; y < bottom; y++)
+        {
+            inked += ink.data[y * ink.width + x];
+        }
+
+        tall += 2 * inked >= bottom - top ? 1 : 0;
+    }
+
+    return to > from && 2 * tall >= to - from;
+}
+
+/**
  * Clusters glyphs into rows of text.
  *
  * @param glyphs - Glyphs sorted left to right.
  * @param uprights - Thin uprights that may extend a row but never start one.
  * @param glyphHeight - Glyph height in pixels, which scales every tolerance.
  * @param lineArt - All the ink, for the rules that run through a row; null to skip.
+ * @param lost - Ink of pieces too tall for a glyph and mostly white, letters run together
+ *   over several rows, for the rows they were lost from; null to skip.
  * @returns Open lines, merged where a tall fused component bridges two pieces of a row.
  */
-function clusterIntoLines(glyphs: Array<Component>, uprights: Array<Component>, glyphHeight: number, lineArt: Mask | null = null): Array<OpenLine>
+function clusterIntoLines(glyphs: Array<Component>, uprights: Array<Component>, glyphHeight: number, lineArt: Mask | null = null, lost: Mask | null = null): Array<OpenLine>
 {
     const lines = new Array<OpenLine>();
     const tallGlyphs = new Array<Component>();
@@ -615,7 +772,18 @@ function clusterIntoLines(glyphs: Array<Component>, uprights: Array<Component>, 
                 // pixels apart where 43 join).
                 const ruled = lineArt !== null && gap >= 1.6 * glyphHeight && gap < 2.6 * glyphHeight && Math.abs(first.center - second.center) < 0.5 * glyphHeight && isRuledBetween(lineArt, first, second);
 
-                if (Math.abs(first.center - second.center) < 0.5 * glyphHeight && (gap < 1.6 * glyphHeight || ruled))
+                // Or the gap is lettering that was no glyph: in rows set close, a letter runs
+                // into the one under it and the two are one piece of ink three rows tall,
+                // which belongs to no row (Dalman 2025, "Cor" and "osaurus intermedius"
+                // with the letters between them lost so, and nine names with no tip).
+                // The pieces are on one line by their heights, three fifths of the lower piece
+                // within the taller: a piece of three letters has its center where those
+                // letters happen to stand.
+                const shared = Math.min(first.y1, second.y1) - Math.max(first.y0, second.y0);
+                const level = 5 * shared >= 3 * Math.min(first.y1 - first.y0, second.y1 - second.y0);
+                const lettered = lost !== null && gap >= 1.6 * glyphHeight && gap < 4 * glyphHeight && level && isLetteredBetween(lost, first, second);
+
+                if ((Math.abs(first.center - second.center) < 0.5 * glyphHeight && (gap < 1.6 * glyphHeight || ruled)) || lettered)
                 {
                     first.glyphs.push(...second.glyphs);
                     first.centers.push(...second.centers);
@@ -629,6 +797,14 @@ function clusterIntoLines(glyphs: Array<Component>, uprights: Array<Component>, 
                     joined = true;
                 }
             }
+        }
+    }
+
+    if (lost !== null)
+    {
+        for (const line of lines)
+        {
+            extendOverLettering(line, lost, glyphHeight);
         }
     }
 
@@ -812,7 +988,7 @@ export function detectTextLines(ink: Mask, options: TextLineOptions): TextDetect
     heights.sort(compareNumbers);
     let glyphHeight = heights.length === 0 ? 12 : heights[Math.floor(heights.length * 0.7)];
     let selected = selectGlyphs(components, plausible, glyphHeight);
-    let lines = clusterIntoLines(selected.glyphs, selected.uprights, glyphHeight, ink);
+    let lines = clusterIntoLines(selected.glyphs, selected.uprights, glyphHeight, ink, findLostLettering(ink, components, labels, glyphHeight));
     const pitch = estimateRowPitch(lines, glyphHeight);
     const floor = pitch === null ? 0 : Math.round(0.45 * pitch);
     let fragmented = floor > glyphHeight + 1 && options.rowsFarApart !== true;
@@ -829,7 +1005,7 @@ export function detectTextLines(ink: Mask, options: TextLineOptions): TextDetect
         // trees lost every name (Turner 2012 figs. 1 and 5).
         const before = countRows(lines, glyphHeight);
         const floored = selectGlyphs(components, plausible, floor);
-        const flooredLines = clusterIntoLines(floored.glyphs, floored.uprights, floor, ink);
+        const flooredLines = clusterIntoLines(floored.glyphs, floored.uprights, floor, ink, findLostLettering(ink, components, labels, floor));
 
         if (options.keepRows !== true || 2 * countRows(flooredLines, floor) >= before)
         {
