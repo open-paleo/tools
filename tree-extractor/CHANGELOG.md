@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- On a slanted tree, a row of white dots set on the nodes of a thick backbone is a row of
+  nodes: rings that share a point are cut at the arc with no branch, where they were
+  contracted one into the next and every other node was lost.
+- Two lines of a fan that run together as one stroke for a way are moved back to the
+  fan's node from up to five line thicknesses off, where the stretch between is broader
+  than the branch. A tip with no name exactly two glyphs behind the tip line is dropped
+  as those further behind are.
 - A name that a rule runs through, a line of a time grid or the side of a frame, is one
   name: two pieces of a row join across a gap a letter wider than a word's when a column
   in the gap is ink for nine tenths of the image's height and a letter touches it on each

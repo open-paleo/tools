@@ -1061,7 +1061,10 @@ function contractChains(graph: SkeletonGraph, maxEdge: number, maxExtent: number
  */
 function contractRings(graph: SkeletonGraph, maxEdge: number, maxExtent: number): number
 {
-    let contracted = 0;
+    // The rings as they stand, before any is contracted, and how many each point lies on.
+    const cycles = new Array<Array<number>>();
+    const seen = new Set<string>();
+    const ringsOn = new Map<number, number>();
 
     for (const start of graph.points)
     {
@@ -1072,14 +1075,129 @@ function contractRings(graph: SkeletonGraph, maxEdge: number, maxExtent: number)
 
         const cycle = findShortCycle(graph, start.id, maxEdge, 4);
 
-        if (cycle !== null && measureExtent(graph, cycle) <= maxExtent)
+        if (cycle === null || measureExtent(graph, cycle) > maxExtent)
         {
-            mergePoints(graph, cycle);
+            continue;
+        }
+
+        const key = [...cycle].sort(compareNumbers).join(",");
+
+        if (!seen.has(key))
+        {
+            seen.add(key);
+            cycles.push(cycle);
+
+            for (const id of cycle)
+            {
+                ringsOn.set(id, (ringsOn.get(id) ?? 0) + 1);
+            }
+        }
+    }
+
+    let contracted = 0;
+
+    for (const cycle of cycles)
+    {
+        // Rings in a row along one line, each sharing a point with the next: a white dot
+        // set on every node of a backbone drawn thick, as broad as the line, so that the
+        // line runs round each dot in two arcs and is whole between two dots. Contracted,
+        // the first ring took the shared point with it and the next ring was gone: every
+        // other node was read into its neighbor (Hill 2003, six nodes of a backbone read
+        // as three). Such a ring is cut instead, at the arc that carries no branch: the
+        // node is then the point its branch leaves from.
+        if (cycle.length === 3 && cutSharedRing(graph, cycle, ringsOn, maxEdge))
+        {
+            contracted++;
+            continue;
+        }
+
+        let alive = true;
+
+        for (const id of cycle)
+        {
+            alive = alive && graph.points[id].alive;
+        }
+
+        // A ring found at the start may have been taken into another since.
+        const still = alive ? findShortCycle(graph, cycle[0], maxEdge, 4) : null;
+
+        if (still !== null && measureExtent(graph, still) <= maxExtent)
+        {
+            mergePoints(graph, still);
             contracted++;
         }
     }
 
     return contracted;
+}
+
+/**
+ * Cuts a ring of three points that shares a point with another ring, at the edge that does
+ * not touch the one point of it a branch leaves from.
+ *
+ * @param graph - Graph changed in place.
+ * @param cycle - The ring's three points.
+ * @param ringsOn - How many rings each point lies on.
+ * @param maxEdge - Longest edge of a ring.
+ * @returns True when the ring was cut; false when it is not of that kind.
+ */
+function cutSharedRing(graph: SkeletonGraph, cycle: Array<number>, ringsOn: Map<number, number>, maxEdge: number): boolean
+{
+    let shared = 0;
+    let branched = -1;
+    let branches = 0;
+
+    for (const id of cycle)
+    {
+        if ((ringsOn.get(id) ?? 0) >= 2)
+        {
+            shared++;
+            continue;
+        }
+
+        // A point of this ring alone, with one edge that leaves the ring: its branch. A
+        // point with two is where the line comes in to the first ring of the row.
+        let leaving = 0;
+
+        for (const index of listLiveEdges(graph, graph.points[id]))
+        {
+            leaving += cycle.includes(otherEnd(graph.edges[index], id)) ? 0 : 1;
+        }
+
+        if (leaving === 1)
+        {
+            branched = id;
+            branches++;
+        }
+    }
+
+    if (shared === 0 || branches !== 1)
+    {
+        return false;
+    }
+
+    for (const id of cycle)
+    {
+        if (id === branched)
+        {
+            continue;
+        }
+
+        for (const index of listLiveEdges(graph, graph.points[id]))
+        {
+            const edge = graph.edges[index];
+            const other = otherEnd(edge, id);
+
+            if (other !== branched && other !== id && cycle.includes(other) && edge.length <= maxEdge)
+            {
+                edge.alive = false;
+
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 /**
@@ -1632,6 +1750,29 @@ function measureStraightDirection(path: Array<Point>, glyphHeight: number): Poin
 }
 
 /**
+ * Measures how broad the ink is along a path: the median of the largest squares that fit
+ * around its points.
+ *
+ * @param ink - The ink.
+ * @param path - The path.
+ * @param limit - Largest half-side looked for.
+ * @returns The median breadth in pixels, 0 for an empty path.
+ */
+function measureMedianBreadth(ink: Mask, path: Array<Point>, limit: number): number
+{
+    const breadths = new Array<number>();
+
+    for (let index = 0; index < path.length; index += 2)
+    {
+        breadths.push(measureBreadth(ink, Math.round(path[index].x), Math.round(path[index].y), Math.ceil(limit)));
+    }
+
+    breadths.sort(compareNumbers);
+
+    return breadths.length === 0 ? 0 : breadths[Math.floor(breadths.length / 2)];
+}
+
+/**
  * Moves branches up to the junction they really leave from. A fan of lines spreading from one
  * point thins into a chain of forks, each a little further along; at such a fork two or more
  * of the lines, followed back, pass through an earlier fork of the chain, and each belongs to
@@ -1644,9 +1785,11 @@ function measureStraightDirection(path: Array<Point>, glyphHeight: number): Poin
  * @param pathToChild - Skeleton path from each child's parent to the child.
  * @param tolerance - How close to the earlier junction the line must pass, in pixels.
  * @param glyphHeight - Glyph height in pixels.
+ * @param reach - How far back a fork may lie, when that is more than three glyphs.
+ * @param ink - The ink the skeleton was thinned from, to tell lines that run together.
  * @returns Branches moved.
  */
-function collapseFans(nodes: Array<TreeNode>, tips: Array<Tip>, pathToChild: Map<string, Array<Point>>, tolerance: number, glyphHeight: number): number
+function collapseFans(nodes: Array<TreeNode>, tips: Array<Tip>, pathToChild: Map<string, Array<Point>>, tolerance: number, glyphHeight: number, reach = 0, ink: Mask | null = null): number
 {
     const nodeById = new Map<string, TreeNode>();
     const tipById = new Map<string, Tip>();
@@ -1719,7 +1862,17 @@ function collapseFans(nodes: Array<TreeNode>, tips: Array<Tip>, pathToChild: Map
 
                     // Only the forks close behind: a fan's forks lie within a few glyphs of one
                     // another, and further back the risk of a chance alignment grows.
-                    if (-along > 3 * glyphHeight)
+                    // Or within a few line thicknesses, where the lines are thick: two of
+                    // a fan's lines 18 degrees apart and 38 pixels thick run as one for
+                    // 120 pixels before white shows between them (Hill 2003, Ankylosaurus
+                    // and Euoplocephalus read as a pair within a fan of six).
+                    // So far back only to the fork just before, and only where the stretch
+                    // between the two forks is broader than the branch itself: the two
+                    // lines run together there. A long thick stem to a fork is as far, and
+                    // one line broad (Yates 2005 and Sekiya 2013, a split each).
+                    const together = ancestor === parent && ink !== null && measureMedianBreadth(ink, pathToChild.get(node.id) ?? [], reach) >= 1.4 * measureMedianBreadth(ink, path ?? [], reach);
+
+                    if (-along > 3 * glyphHeight && (-along > reach || !together))
                     {
                         break;
                     }
@@ -2095,7 +2248,7 @@ export function traceSlantedTree(lineInk: Mask, thickness: number, glyphHeight: 
         issues.push({ severity: "warning", code: "skeleton-cycles", message: `${cycles} cycle(s) in the line art were cut; a box or a frame may be joined to the tree`, subject: null });
     }
 
-    const fans = collapseFans(nodes, tips, pathToChild, Math.max(thickness, 0.4 * glyphHeight), glyphHeight);
+    const fans = collapseFans(nodes, tips, pathToChild, Math.max(thickness, 0.4 * glyphHeight), glyphHeight, 5 * thickness, closed);
 
     if (fans > 0)
     {

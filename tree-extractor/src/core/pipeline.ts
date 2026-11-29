@@ -1581,7 +1581,9 @@ function dropTipsBehindLine(document: ExtractionDocument, glyphHeight: number): 
 
     for (const tip of document.tips)
     {
-        if (tip.textLine === null && tip.x < line - 2 * glyphHeight)
+        // Two glyphs behind or more: a spur left at a node's dot ended exactly two behind
+        // (Hill 2003).
+        if (tip.textLine === null && tip.x <= line - 2 * glyphHeight)
         {
             behind.push(tip.id);
         }
