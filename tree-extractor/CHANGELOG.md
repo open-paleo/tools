@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A polytomy drawn as one fan of slanted risers, each to a level branch, is read as one
+  node: the branch that arrives gives the point, and each branch that begins at the end
+  of ink running straight from it is a child, four or more of them. Fans of two or three
+  were read already, and one whose steep risers come out as a single leaning upright.
 - On a slanted tree, a row of white dots set on the nodes of a thick backbone is a row of
   nodes: rings that share a point are cut at the arc with no branch, where they were
   contracted one into the next and every other node was lost.

@@ -4,7 +4,7 @@
  * A vertical is stood in for each fork so that the rest of the trace can read it.
  */
 
-import type { Mask, Segment } from "./types.ts";
+import type { Box, Mask, Segment } from "./types.ts";
 import { createDirectionalRunMask, dilate, findConnectedComponents, subtractMask } from "./raster.ts";
 
 /**
@@ -291,6 +291,169 @@ export function straightenForks(ink: Mask, lineInk: Mask, horizontals: Array<Seg
 
     const half = Math.max(1, Math.round(thickness / 2));
 
+    // A polytomy drawn as one fan: many risers from one point, each to a branch. Read as
+    // forks, its slanted ink is several pieces cut apart where the branches leave, the
+    // steep risers run together into a leaning vertical, and the shallow ones at the
+    // middle are as short as letters; most of its tips were lost (Averianov 2021, a fan
+    // of ten and six tips of it). A fan is told by its lines: the branch that arrives
+    // ends at the point, and each branch of the fan begins at the end of ink that runs
+    // straight from that point. Four such branches or more, two of them at a slant no
+    // upright has, are its children.
+    const fans = new Array<Box>();
+
+    function isInked(x: number, y: number): boolean
+    {
+        const atX = Math.round(x);
+        const atY = Math.round(y);
+
+        for (let aside = -2; aside <= 2; aside++)
+        {
+            if (atX + aside >= 0 && atX + aside < ink.width && atY >= 0 && atY < ink.height && ink.data[atY * ink.width + atX + aside] === 1)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    for (const stem of horizontals)
+    {
+        if (stem.box.x1 - stem.box.x0 <= 2 * reach)
+        {
+            continue;
+        }
+
+        const apex: Point = { x: stem.box.x1, y: Math.round((stem.box.y0 + stem.box.y1 - 1) / 2) };
+        const children = new Array<Segment>();
+        let slanted = 0;
+
+        for (const horizontal of horizontals)
+        {
+            const middle = Math.round((horizontal.box.y0 + horizontal.box.y1 - 1) / 2);
+            const run = horizontal.box.x0 - apex.x;
+            const rise = Math.abs(middle - apex.y);
+
+            // To the right of the point, not far, and off its own height.
+            if (horizontal === stem || run < reach || run > rise + 4 * reach || rise < 2 * thickness || horizontal.box.x1 - horizontal.box.x0 <= 2 * reach)
+            {
+                continue;
+            }
+
+            // Ink all the way, straight from the point to where the branch begins.
+            const steps = Math.max(1, Math.round(Math.hypot(run, rise)));
+            let inked = 0;
+
+            for (let step = 0; step <= steps; step++)
+            {
+                inked += isInked(apex.x + (run * step) / steps, apex.y + ((middle - apex.y) * step) / steps) ? 1 : 0;
+            }
+
+            if (20 * inked >= 19 * (steps + 1))
+            {
+                children.push(horizontal);
+                slanted += run - thickness >= 0.25 * rise ? 1 : 0;
+            }
+        }
+
+        if (children.length < 4 || slanted < 2)
+        {
+            continue;
+        }
+
+        let top = apex.y;
+        let bottom = apex.y;
+        let right = apex.x;
+
+        for (const child of children)
+        {
+            const middle = Math.round((child.box.y0 + child.box.y1 - 1) / 2);
+
+            top = Math.min(top, middle);
+            bottom = Math.max(bottom, middle);
+            right = Math.max(right, child.box.x0);
+        }
+
+        // Where the steep risers already came out as one leaning vertical from the
+        // highest branch to the lowest, the fan is read by that, further down, with the
+        // forks around it (Sues 2014, whose root's other branch was lost with the fan
+        // read here).
+        let spanned = false;
+
+        for (const vertical of verticals)
+        {
+            const { box } = vertical;
+
+            spanned = spanned || (apex.x >= box.x0 - 2 * reach && apex.x <= box.x1 + 2 * reach && box.y0 <= top + reach && box.y1 >= bottom - reach);
+        }
+
+        if (spanned)
+        {
+            continue;
+        }
+
+        for (const child of children)
+        {
+            child.box.x0 = apex.x;
+        }
+
+        // So is every other branch that begins among them, between the highest and the
+        // lowest and no further right than they begin: one level with the point, which
+        // leaves it straight on, or one whose riser is broken by a letter set against it.
+        for (const horizontal of horizontals)
+        {
+            const middle = Math.round((horizontal.box.y0 + horizontal.box.y1 - 1) / 2);
+
+            if (horizontal !== stem && middle >= top && middle <= bottom && horizontal.box.x0 > apex.x && horizontal.box.x0 <= right + reach && horizontal.box.x1 > right + reach)
+            {
+                horizontal.box.x0 = apex.x;
+            }
+        }
+
+        // The steep risers came out as verticals of their own; they are the fan's. One
+        // that runs through the point is the fan's upright already, and the new one
+        // reaches as far as it did.
+        let spanTop = top;
+        let spanBottom = bottom;
+
+        for (let at = verticals.length - 1; at >= 0; at--)
+        {
+            const { box } = verticals[at];
+            const through = apex.x >= box.x0 - reach && apex.x <= box.x1 + reach && apex.y >= box.y0 - reach && apex.y <= box.y1 + reach;
+
+            if (through)
+            {
+                spanTop = Math.min(spanTop, box.y0 + half);
+                spanBottom = Math.max(spanBottom, box.y1 - half - 1);
+                verticals.splice(at, 1);
+            }
+            else if (box.x0 >= apex.x - reach && box.x1 <= right + reach && box.y0 >= top - reach && box.y1 <= bottom + reach)
+            {
+                verticals.splice(at, 1);
+            }
+        }
+
+        top = spanTop;
+        bottom = spanBottom;
+
+        highestVertical++;
+        verticals.push({ id: `v${highestVertical}`, orientation: "vertical", box: { x0: apex.x, y0: top - half, x1: apex.x + Math.max(2, Math.round(thickness)), y1: bottom + half + 1 } });
+        fans.push({ x0: apex.x, y0: top, x1: right, y1: bottom });
+    }
+
+    // What was read of a fan's ink as a fork is the fan's.
+    for (let at = forks.length - 1; at >= 0; at--)
+    {
+        for (const fan of fans)
+        {
+            if (forks[at].apex.x >= fan.x0 - reach && forks[at].apex.x <= fan.x1 + reach && forks[at].apex.y >= fan.y0 - reach && forks[at].apex.y <= fan.y1 + reach)
+            {
+                forks.splice(at, 1);
+                break;
+            }
+        }
+    }
+
     for (const fork of forks)
     {
         let top = fork.apex.y;
@@ -369,5 +532,5 @@ export function straightenForks(ink: Mask, lineInk: Mask, horizontals: Array<Seg
         verticals.push({ id: `v${highestVertical}`, orientation: "vertical", box: { x0: fork.apex.x, y0: top - half, x1: fork.apex.x + Math.max(2, Math.round(thickness)), y1: bottom + half + 1 } });
     }
 
-    return { forks: forks.length };
+    return { forks: forks.length + fans.length };
 }
