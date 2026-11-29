@@ -24,7 +24,7 @@ import { assignLabels, readLabels, isCladeName, isHigherTaxonName, restoreCladeN
 import { getTipDisplayName } from "./newick.ts";
 import { assignBoxedNames } from "./clade-boxes.ts";
 import { assessReading } from "./assess.ts";
-import { eraseDottedLines, fillHatchedBars, joinDashedLines } from "./dots.ts";
+import { eraseDottedLines, fillHatchedBars, joinDashedLines, joinDashedNests } from "./dots.ts";
 import { eraseHatchedBand } from "./hatching.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
@@ -2426,7 +2426,11 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     const bandedCrop = banded.grounds === 0 ? null : sourceRegion === null ? blanked : cropImage(blanked, sourceRegion);
     const tintImage = bandedCrop === null ? undefined : quarterTurns === 0 ? bandedCrop : rotateRgbaQuarter(bandedCrop, quarterTurns === 1);
     // Branches drawn in dashes are drawn solid, now that the way the tree runs is known.
-    const dashed = joinDashedLines(turnedImage, parameters.inkThreshold);
+    // A nest of dashed lines that meet one another at corners goes first: its lines end on
+    // dashes, where a dashed branch alone runs from the tree.
+    const nested = joinDashedNests(turnedImage, parameters.inkThreshold);
+    const dashedLevel = joinDashedLines(nested.image, parameters.inkThreshold);
+    const dashed = { image: dashedLevel.image, lines: dashedLevel.lines + nested.lines };
     // And bars drawn in hatching are filled.
     const hatched = fillHatchedBars(dashed.image, parameters.inkThreshold);
     const flattened = flattenWedges(hatched.image, parameters.inkThreshold);

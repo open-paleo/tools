@@ -561,3 +561,496 @@ export function fillHatchedBars(image: RgbaImage, threshold: number): DashedLine
 
     return { image: { width, height, data: filled }, lines: fills.length };
 }
+
+/**
+ * A run of dashes on one line, level or upright.
+ */
+type DashChain = {
+    /**
+     * True for a chain that stands upright.
+     */
+    upright: boolean;
+
+    /**
+     * Where it runs from and to along its line, the second exclusive.
+     */
+    from: number;
+    to: number;
+
+    /**
+     * Its span across its line, the second exclusive.
+     */
+    near: number;
+    far: number;
+
+    /**
+     * Length of one of its dashes.
+     */
+    dash: number;
+
+    /**
+     * False once dropped.
+     */
+    alive: boolean;
+
+    /**
+     * True for a chain of three dashes or more; one of two is kept only at a corner with
+     * such a chain.
+     */
+    full?: boolean;
+};
+
+/**
+ * Orders dash chains' members along their line.
+ *
+ * @param left - A dash, as its start and its end along the line.
+ * @param right - Another.
+ * @returns Negative, zero or positive.
+ */
+function compareDashStarts(left: Array<number>, right: Array<number>): number
+{
+    return left[0] - right[0];
+}
+
+/**
+ * Draws a nest of dashed lines solid: dashed lines level and upright that meet one another
+ * at corners, as the ghost lineages at the base of a time tree do, each a dashed bar with a
+ * dashed stem to the next (Herne 2019, eight dashed nodes within 60 pixels and nine tips
+ * that join the tree through them). Level dashes alone are drawn solid elsewhere, where
+ * they run from the tree; here a line ends on another dashed line, not on the tree.
+ *
+ * A dashed line is three or more dashes alike in size on one line. It is kept when each of
+ * its ends meets ink within two and a half dashes, another dashed line among them, and
+ * nothing crosses it: the dashed rules of a time scale end on nothing or are crossed by
+ * every branch. Short pieces between two kept lines, the dash or two of a stem from one
+ * bar to the next, are then joined to both. Nothing is done unless lines of both
+ * directions are kept.
+ *
+ * @param image - Image.
+ * @param threshold - Luminance below which a pixel is ink.
+ * @returns The image and the number of dashed lines drawn solid.
+ */
+export function joinDashedNests(image: RgbaImage, threshold: number): DashedLineResult
+{
+    const { width, height, data } = image;
+    const dark: Mask = { width, height, data: new Uint8Array(width * height) };
+
+    for (let index = 0; index < width * height; index++)
+    {
+        const offset = 4 * index;
+
+        dark.data[index] = 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < threshold ? 1 : 0;
+    }
+
+    const longest = Math.max(12, Math.round(Math.min(width, height) / 40));
+    const labeling = findConnectedComponents(dark);
+    const lines = new Map<string, Array<Array<number>>>();
+    const small = new Array<Component>();
+
+    // The pixels of dashes, 1 for a level dash and 2 for an upright one.
+    const dashed = new Uint8Array(width * height);
+
+    for (const component of labeling.components)
+    {
+        const { box } = component;
+        const wide = box.x1 - box.x0;
+        const tall = box.y1 - box.y0;
+
+        if (wide > longest || tall > longest || component.area < 4)
+        {
+            continue;
+        }
+
+        small.push(component);
+
+        const upright = tall >= 1.5 * wide;
+        const level = wide >= 1.5 * tall;
+
+        if ((!upright && !level) || Math.min(wide, tall) > 8 || Math.max(wide, tall) < 3 || component.area < 0.6 * wide * tall)
+        {
+            continue;
+        }
+
+        for (let y = box.y0; y < box.y1; y++)
+        {
+            for (let x = box.x0; x < box.x1; x++)
+            {
+                dashed[y * width + x] = dark.data[y * width + x] === 1 ? (upright ? 2 : 1) : 0;
+            }
+        }
+
+        // Dashes of one line can sit a pixel apart across it, so each is entered twice.
+        const across = upright ? box.x0 : box.y0;
+        const member = upright ? [box.y0, box.y1, box.x0, box.x1] : [box.x0, box.x1, box.y0, box.y1];
+
+        for (const key of [`${upright ? "u" : "l"}${Math.floor(across / 2)}`, `${upright ? "U" : "L"}${Math.floor((across + 1) / 2)}`])
+        {
+            const line = lines.get(key) ?? [];
+
+            line.push(member);
+            lines.set(key, line);
+        }
+    }
+
+    const chains = new Array<DashChain>();
+    const seen = new Set<string>();
+
+    for (const [key, dashes] of lines)
+    {
+        dashes.sort(compareDashStarts);
+
+        let start = 0;
+
+        for (let index = 1; index <= dashes.length; index++)
+        {
+            const previous = dashes[index - 1];
+            const next = index < dashes.length ? dashes[index] : null;
+            const length = previous[1] - previous[0];
+            const alike = next !== null
+                && Math.abs((next[1] - next[0]) - length) <= Math.max(2, 0.4 * length)
+                && Math.abs(next[2] - previous[2]) <= 1
+                && next[0] - previous[1] <= 2.5 * length
+                && next[0] > previous[1];
+
+            if (alike)
+            {
+                continue;
+            }
+
+            if (index - start >= 2)
+            {
+                const chain: DashChain = { upright: key[0] === "u" || key[0] === "U", from: dashes[start][0], to: previous[1], near: Math.min(dashes[start][2], previous[2]), far: Math.max(dashes[start][3], previous[3]), dash: length, alive: true, full: index - start >= 3 };
+                const name = `${chain.upright}:${chain.from}:${chain.to}:${chain.near}`;
+
+                if (!seen.has(name))
+                {
+                    seen.add(name);
+                    chains.push(chain);
+                }
+            }
+
+            start = index;
+        }
+    }
+
+    if (chains.length < 2)
+    {
+        return { image, lines: 0 };
+    }
+
+    const work = new Uint8Array(width * height);
+
+    // The lines of the nest as drawn so far: what a short piece must meet on both sides.
+    const nest = new Uint8Array(width * height);
+    let settled = false;
+
+    function fill(chain: DashChain, from: number, to: number): void
+    {
+        for (let along = Math.max(0, from); along < Math.min(chain.upright ? height : width, to); along++)
+        {
+            for (let across = chain.near; across < chain.far; across++)
+            {
+                work[chain.upright ? along * width + across : across * width + along] = 1;
+
+                if (settled)
+                {
+                    nest[chain.upright ? along * width + across : across * width + along] = 1;
+                }
+            }
+        }
+    }
+
+    function isInk(mask: Uint8Array, chain: DashChain, along: number, across: number): boolean
+    {
+        const x = chain.upright ? across : along;
+        const y = chain.upright ? along : across;
+
+        return x >= 0 && y >= 0 && x < width && y < height && mask[y * width + x] === 1;
+    }
+
+    // How far past an end of a chain ink is met, looking along its line; -1 for none.
+    function probe(chain: DashChain, forward: boolean, turned = false, nested = false): number
+    {
+        const mask = turned ? dashed : nested ? nest : work;
+        const wanted = chain.upright ? 1 : 2;
+
+        const reach = Math.round(2.5 * chain.dash);
+
+        // A dash's length to either side: the stub of a stem a dash or two long stands
+        // over the end of its bar with a gap between, and the next line of the nest is
+        // two dashes off.
+        const aside = Math.max(4, chain.dash);
+
+        // From two pixels inside the end: at a corner the other line stands beside the
+        // last dash, a pixel above or below it, and not ahead of it.
+        for (let step = -2; step <= reach; step++)
+        {
+            const along = forward ? chain.to - 1 + step : chain.from - step;
+
+            for (let across = chain.near - aside; across < chain.far + aside; across++)
+            {
+                const own = step <= 0 && across >= chain.near && across < chain.far;
+
+                const x = chain.upright ? across : along;
+                const y = chain.upright ? along : across;
+                const met = x >= 0 && y >= 0 && x < width && y < height && (turned ? mask[y * width + x] === wanted : mask[y * width + x] === 1);
+
+                if (!own && met)
+                {
+                    return Math.max(0, step);
+                }
+            }
+        }
+
+        return -1;
+    }
+
+    // What an end of a chain comes to: 1 for a corner with a kept chain that runs the
+    // other way, 2 where the chain's own dashes go on past that chain, a crossing, and 0
+    // for neither. A chain of two dashes counts only chains of three or more.
+    function findCorner(chain: DashChain, forward: boolean): number
+    {
+        const reach = Math.round(2.5 * chain.dash);
+        const end = forward ? chain.to - 1 : chain.from;
+        const middle = Math.floor((chain.near + chain.far) / 2);
+        const own = chain.upright ? 2 : 1;
+
+        for (const other of chains)
+        {
+            if (!other.alive || other.upright === chain.upright || (chain.full !== true && other.full !== true))
+            {
+                continue;
+            }
+
+            const apart = forward ? other.near - end : end - (other.far - 1);
+
+            if (apart < -reach / 2 || apart > reach || middle < other.from - reach || middle >= other.to + reach)
+            {
+                continue;
+            }
+
+            // On past it: a dash of this chain's own direction in its column, beyond.
+            const beyond = forward ? other.far : other.near - 1;
+
+            for (let step = 1; step <= reach; step++)
+            {
+                const along = forward ? beyond + step : beyond - step;
+
+                for (let across = middle - 1; across <= middle + 1; across++)
+                {
+                    const x = chain.upright ? across : along;
+                    const y = chain.upright ? along : across;
+
+                    if (x >= 0 && y >= 0 && x < width && y < height && dashed[y * width + x] === own)
+                    {
+                        return 2;
+                    }
+                }
+            }
+
+            return 1;
+        }
+
+        return 0;
+    }
+
+    // Whether lines cross a chain in two places or more: ink on both sides of it at once.
+    function isCrossed(chain: DashChain): boolean
+    {
+        let crossings = 0;
+        let crossed = false;
+
+        for (let along = chain.from; along < chain.to; along++)
+        {
+            const both = isInk(dark.data, chain, along, chain.near - 3) && isInk(dark.data, chain, along, chain.far + 2);
+
+            crossings += both && !crossed ? 1 : 0;
+            crossed = both;
+        }
+
+        return crossings >= 2;
+    }
+
+    for (const chain of chains)
+    {
+        chain.alive = !isCrossed(chain);
+    }
+
+    // A chain with an end that meets nothing goes, and what it was met by may go with it.
+    let dropped = true;
+
+    while (dropped)
+    {
+        dropped = false;
+        work.set(dark.data);
+
+        for (const chain of chains)
+        {
+            if (chain.alive)
+            {
+                fill(chain, chain.from, chain.to);
+            }
+        }
+
+        for (const chain of chains)
+        {
+            // Each end meets ink, and one of them a dashed line that runs the other way,
+            // which it does not run on past: a corner of the nest. The dashed rules of a
+            // time scale end on the frames of the scale, top and bottom, and cross the
+            // dashed branch of a ghost lineage where they meet it; without this they were
+            // drawn solid across the tree (Bellardini 2025, three rules and all eight
+            // splits lost).
+            const ahead = chain.alive ? findCorner(chain, true) : 0;
+            const behind = chain.alive ? findCorner(chain, false) : 0;
+            const cornered = (ahead === 1 || behind === 1) && ahead !== 2 && behind !== 2;
+
+            if (chain.alive && (probe(chain, true) < 0 || probe(chain, false) < 0 || !cornered))
+            {
+                chain.alive = false;
+                dropped = true;
+            }
+        }
+    }
+
+    let level = 0;
+    let upright = 0;
+
+    for (const chain of chains)
+    {
+        level += chain.alive && !chain.upright ? 1 : 0;
+        upright += chain.alive && chain.upright ? 1 : 0;
+    }
+
+    if (level === 0 || upright === 0)
+    {
+        return { image, lines: 0 };
+    }
+
+    settled = true;
+
+    for (const chain of chains)
+    {
+        if (chain.alive)
+        {
+            fill(chain, chain.from, chain.to);
+        }
+    }
+
+    // Each kept chain runs on to what its ends meet, the nearest first: a stem that ends
+    // just short of a bar's last dash meets the bar once the bar has run on to it, and
+    // looked for before that it met the next bar down.
+    const ends = new Array<Array<number>>();
+
+    for (let index = 0; index < chains.length; index++)
+    {
+        if (chains[index].alive)
+        {
+            ends.push([index, 0], [index, 1]);
+        }
+    }
+
+    while (ends.length > 0)
+    {
+        let nearest = -1;
+        let least = Infinity;
+
+        for (let at = 0; at < ends.length; at++)
+        {
+            const step = probe(chains[ends[at][0]], ends[at][1] === 1);
+
+            if (step >= 0 && step < least)
+            {
+                least = step;
+                nearest = at;
+            }
+        }
+
+        if (nearest < 0)
+        {
+            break;
+        }
+
+        const chain = chains[ends[nearest][0]];
+        const through = chain.far - chain.near;
+
+        // On through what it meets by a line's breadth, so that two lines that meet at a
+        // corner overlap there.
+        if (ends[nearest][1] === 1)
+        {
+            fill(chain, chain.to, chain.to + least + through);
+        }
+        else
+        {
+            fill(chain, chain.from - least - through, chain.from);
+        }
+
+        ends.splice(nearest, 1);
+    }
+
+    // And the short pieces among them: a dash or two of a stem between two bars, or a
+    // dash of another length in a bar, joined to the ink it points at on each side. Pass
+    // after pass, since one joined gives the next something to meet.
+    const pieces = new Array<DashChain>();
+
+    for (const component of small)
+    {
+        const { box } = component;
+        const wide = box.x1 - box.x0;
+        const tall = box.y1 - box.y0;
+
+        if ((wide < 1.5 * tall && tall < 1.5 * wide) || Math.min(wide, tall) > 8 || component.area < 0.6 * wide * tall)
+        {
+            continue;
+        }
+
+        // Only beside the nest: within a dash or two of a kept chain.
+        let beside = false;
+
+        for (const chain of chains)
+        {
+            const chainBox = chain.upright ? { x0: chain.near, y0: chain.from, x1: chain.far, y1: chain.to } : { x0: chain.from, y0: chain.near, x1: chain.to, y1: chain.far };
+
+            beside = beside || (chain.alive && box.x1 >= chainBox.x0 - longest && box.x0 <= chainBox.x1 + longest && box.y1 >= chainBox.y0 - longest && box.y0 <= chainBox.y1 + longest);
+        }
+
+        if (beside)
+        {
+            pieces.push(tall > wide
+                ? { upright: true, from: box.y0, to: box.y1, near: box.x0, far: box.x1, dash: tall, alive: true }
+                : { upright: false, from: box.x0, to: box.x1, near: box.y0, far: box.y1, dash: wide, alive: true });
+        }
+    }
+
+    for (let pass = 0; pass < 4; pass++)
+    {
+        for (const piece of pieces)
+        {
+            // What it meets is the nest's own lines: a dash of a dotted rule beside a
+            // dashed branch meets the branch on one side and the rule's next dash on the
+            // other (Bellardini 2025, three rules joined to a ghost lineage they cross).
+            const ahead = piece.alive ? probe(piece, true, false, true) : -1;
+            const behind = piece.alive ? probe(piece, false, false, true) : -1;
+
+            if (ahead >= 0 && behind >= 0 && ahead + behind > 0)
+            {
+                fill(piece, piece.from - behind - (piece.far - piece.near), piece.to + ahead + (piece.far - piece.near));
+                piece.alive = false;
+            }
+        }
+    }
+
+    const joined = new Uint8ClampedArray(data);
+
+    for (let index = 0; index < width * height; index++)
+    {
+        if (work[index] === 1 && dark.data[index] === 0)
+        {
+            joined[4 * index] = 0;
+            joined[4 * index + 1] = 0;
+            joined[4 * index + 2] = 0;
+            joined[4 * index + 3] = 255;
+        }
+    }
+
+    return { image: { width, height, data: joined }, lines: level + upright };
+}

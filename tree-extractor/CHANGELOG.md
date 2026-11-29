@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A nest of dashed lines that meet one another at corners, the ghost lineages at the base
+  of a time tree, is drawn solid in both directions. A dashed line is kept when each end
+  meets ink and one of them stops at a kept dashed line running the other way; the
+  dashed rules of a time scale cross such a line and are left.
 - A polytomy drawn as one fan of slanted risers, each to a level branch, is read as one
   node: the branch that arrives gives the point, and each branch that begins at the end
   of ink running straight from it is a child, four or more of them. Fans of two or three
