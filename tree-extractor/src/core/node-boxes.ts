@@ -509,7 +509,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
             }
         }
 
-        if (box.y1 - box.y0 >= 0.8 * size && box.y1 - box.y0 <= 1.6 * size && box.x1 - box.x0 >= 4 * (box.y1 - box.y0))
+        if (box.y1 - box.y0 >= 0.8 * size && box.y1 - box.y0 <= 1.6 * size && box.x1 - box.x0 >= 3 * (box.y1 - box.y0))
         {
             outlined.push(box);
         }
@@ -1405,13 +1405,20 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
                 let pastFirst = false;
                 let pastLast = false;
 
-                for (let offset = 0; smallDiscs && !onward && offset <= Math.round(steps / 8); offset++)
+                // On a pie of the usual size the same holds of a longer run with nothing
+                // further out near either end: a branch that turns level a few pixels off
+                // the rim lies in the ring itself for a stretch, and reaches the outer
+                // ring a good way round (Sallam 2018, the branch to the pie of Alamosaurus
+                // and Baurutitan, level 5 pixels over the pie under it).
+                const lying = !smallDiscs && !onward && !atFirst && !atLast && count - runStart > longest && count - runStart <= tangentLimit;
+
+                for (let offset = 0; (smallDiscs || lying) && !onward && offset <= Math.round(steps / 8); offset++)
                 {
                     pastFirst = pastFirst || far[(first - offset + steps) % steps] === 1;
                     pastLast = pastLast || far[(last + offset) % steps] === 1;
                 }
 
-                const grazing = smallDiscs && !onward && count - runStart <= longest && pastFirst !== pastLast;
+                const grazing = ((smallDiscs && count - runStart <= longest) || lying) && !onward && pastFirst !== pastLast;
 
                 if (grazing)
                 {

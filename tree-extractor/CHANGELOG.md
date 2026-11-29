@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A branch that turns level a few pixels off a pie's rim, and so lies along the ring that
+  is sampled, is met on pies of the usual size as on small ones. An outlined bar three
+  times as long as it is thick is a tip's bar, where four times was asked.
 - A band of slanted hatching ruled across a tree, with its frame, is taken out before
   anything is measured (`hatched-band-erased` in the QC list): eight or more thin strokes of
   one slant, evenly spaced, that end on the sides of one rectangle. A branch that crosses
