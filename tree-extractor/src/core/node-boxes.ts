@@ -72,6 +72,12 @@ export type DotEnd = {
      * neither side has ink.
      */
     toward: "left" | "right" | null;
+
+    /**
+     * The box of the dot's ink outside the disc, with any stub that joins it to the disc:
+     * cleared when the dot's branch is drawn.
+     */
+    ink?: Box;
 };
 
 /**
@@ -1860,7 +1866,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
                     }
                 }
 
-                lettered.links.push({ side: level ? (dotX > centerX ? "right" : "left") : (dotY > centerY ? "bottom" : "top"), at: level ? dotY : along, neighbor: null, rim: { x: along, y: dotY }, dot: { x: dotX, y: dotY, breadth: across, toward: level ? null : fromLeft !== fromRight ? (fromLeft ? "right" : "left") : findNameSide(dotX, dotY, across) } });
+                lettered.links.push({ side: level ? (dotX > centerX ? "right" : "left") : (dotY > centerY ? "bottom" : "top"), at: level ? dotY : along, neighbor: null, rim: { x: along, y: dotY }, dot: { x: dotX, y: dotY, breadth: across, toward: level ? null : fromLeft !== fromRight ? (fromLeft ? "right" : "left") : findNameSide(dotX, dotY, across), ink: { x0: left, y0: top, x1: right + 1, y1: bottom + 1 } } });
             }
         }
     }
@@ -3235,6 +3241,15 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
             }
 
             const reach = Math.ceil(dot.breadth / 2) + 2;
+
+            // With the stub that joined it to the pie, where there was one: left behind,
+            // a piece of it a few pixels long stood before the name and was read into
+            // its row, and the tip drawn beside it had no name (Fanti 2015 fig. 23,
+            // Demandasaurus).
+            if (dot.ink !== undefined)
+            {
+                paint(dot.ink.x0 - 1, dot.ink.y0 - 1, dot.ink.x1, dot.ink.y1, 255);
+            }
 
             for (let y = dot.y - reach; y <= dot.y + reach; y++)
             {

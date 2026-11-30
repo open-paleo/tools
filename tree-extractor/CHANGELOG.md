@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The stub that joins a tip's dot to the pie of its node is cleared with the dot when the
+  dot's branch is redrawn: a piece of it left before the name was read into the name's
+  row, and the tip had no name.
 - A tip whose marker is drawn on the pie of its node, with its name beside the pie and no
   branch, is read: a small outlined box of the pie's own color inside the pie is met as
   a tip's dot is.
