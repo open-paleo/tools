@@ -1568,6 +1568,22 @@ export async function readLabels(
             // is read as it is.
             const condensing = line.frame === undefined ? document.profile.font.condensing : 1;
             line.ocr = await ocr.recognize(cropAndScale(chooseSource(line), line.box, 3, scale, scale * condensing), "text");
+
+            // A row of letters that reads as nothing is read once more with a wider margin:
+            // a short name on a colored ground, cropped close, gave the reader no line of
+            // text to find (Boyd 2015, "Tawa hallae", read at once with ten pixels more).
+            if (cleanTaxonText(line.ocr.text).length === 0 && line.glyphCount >= 4)
+            {
+                const margin = Math.round(0.75 * document.glyphHeight);
+                const wider = { x0: line.box.x0 - margin, y0: line.box.y0 - margin, x1: line.box.x1 + margin, y1: line.box.y1 + margin };
+                const again = await ocr.recognize(cropAndScale(chooseSource(line), wider, 3, scale, scale * condensing), "text");
+
+                if (cleanTaxonText(again.text).length > 0)
+                {
+                    line.ocr = again;
+                }
+            }
+
             const cleaned = cleanTaxonText(line.ocr.text);
             tip.label = cleaned.length > 0 ? cleaned : null;
             tip.match = chooseMatch(tip.label, names, knownNames, knownClades);

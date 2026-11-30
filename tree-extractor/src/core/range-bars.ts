@@ -166,7 +166,7 @@ const stubDarkest = 128;
 /**
  * Gives a tip to a name that stands beside a node's upright with only the mark of its
  * range between: a dash and a small bar run together, too short for a branch and taken for
- * lettering, or a bar that leaves the upright itself (Tortosa 2014: Elaphrosaurus,
+ * lettering, a hollow box, or a bar that leaves the upright itself (Tortosa 2014: Elaphrosaurus,
  * Ekrixinatosaurus and the Pourcieux abelisaurid, each a dash and a square off its node's
  * line).
  *
@@ -215,6 +215,51 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
         return tall;
     }
 
+    // Whether ink lies over or under a place, within a glyph's height of it.
+    function hasEdge(x: number, y: number, way: number): boolean
+    {
+        for (let offset = 2; offset <= glyph; offset++)
+        {
+            if (isInk(x, y + way * offset))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether a wall closes a hollow at a column: ink there, or a pixel or two on, all the
+    // way from the line over the hollow to the line under it, as those stand just inside.
+    // Two branches that leave a node a little apart have white between them as a box has,
+    // and what ends that white is the first letter of a name, not a wall from one to the
+    // other.
+    function isWalled(x: number, inside: number, y: number): boolean
+    {
+        let over = 2;
+        let under = 2;
+
+        while (over <= glyph && !isInk(inside, y - over))
+        {
+            over++;
+        }
+
+        while (under <= glyph && !isInk(inside, y + under))
+        {
+            under++;
+        }
+
+        for (let at = y - over; at <= y + under; at++)
+        {
+            if (!isInk(x, at) && !isInk(x + 1, at) && !isInk(x + 2, at))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     // Where the mark that leaves an upright at a height ends, or -1 when there is none.
     // Its dash may stand a little off the upright and off the block: gaps under half a
     // glyph are passed, which is less than the space before the name.
@@ -235,6 +280,25 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
         {
             blank = isInkNear(x, y) ? 0 : blank + 1;
             end = blank === 0 ? x + 1 : end;
+        }
+
+        // Or the mark is an outlined box, the range of a tip drawn hollow: past the ink a
+        // stretch white at this height with a line over it and a line under it, each
+        // within a glyph, as far as the box's far wall (Boyd 2015, Callovosaurus, a
+        // hollow box set against the dot of its node).
+        // The box may begin at the upright itself, which is then its near wall.
+        const first = upright + thickness + 1;
+        let hollow = !isInkNear(first, y) && hasEdge(first, y, -1) && hasEdge(first, y, 1) ? first : end;
+        const opening = hollow;
+
+        while (hollow < width && !isInkNear(hollow, y) && hasEdge(hollow, y, -1) && hasEdge(hollow, y, 1))
+        {
+            hollow++;
+        }
+
+        if (hollow - opening >= 0.5 * glyph && hollow - opening <= 6 * glyph && hollow < width && isInkNear(hollow, y) && isWalled(hollow, hollow - 1, y))
+        {
+            return hollow + thickness;
         }
 
         if (start > upright + 1.5 * glyph || end - start < glyph)
@@ -366,7 +430,9 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
 
         let sister: Tip | TreeNode | null = null;
 
-        if (Math.abs(far - middle) >= glyph)
+        // An upright that runs on clear of the name's own height: the wall of a hollow
+        // box is as tall as the box, and no upright of the tree.
+        if (Math.abs(far - middle) >= glyph && (far < row.box.y0 - thickness - 2 || far > row.box.y1 + thickness + 2))
         {
             let found = 0;
 

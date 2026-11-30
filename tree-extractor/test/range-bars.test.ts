@@ -252,3 +252,51 @@ test("recoverStubTips: a stub that leaves a second upright shares a new node wit
     assert.equal(document.tips[0].parent, node.id);
     assert.equal(document.tips[1].parent, node.id);
 });
+
+test("recoverStubTips: a name beside a node's line with a hollow box between gets a tip", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    // The node's line, one branch with its name, and an outlined box against the line.
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 20, 59, 200, 62, black);
+    drawLettering(image, 206, 300, 60);
+    fill(image, 22, 92, 50, 94, black);
+    fill(image, 22, 106, 50, 108, black);
+    fill(image, 48, 92, 50, 108, black);
+    drawLettering(image, 58, 150, 100);
+
+    const document = createDocument(
+        [createTip("t1", 200, 60, "l1")],
+        [
+            { id: "l1", box: { x0: 206, y0: 54, x1: 300, y1: 66 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 58, y0: 94, x1: 150, y1: 106 }, glyphCount: 12, role: "unassigned", ocr: null },
+        ],
+    );
+    const issues = recoverStubTips(document, image);
+
+    assert.equal(issues.length, 1);
+    assert.equal(document.tips.length, 2);
+    assert.equal(document.tips[1].parent, "n1");
+    assert.equal(document.textLines[1].role, "tip");
+});
+
+test("recoverStubTips: a label between two branches of a node is no tip", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    // Two branches leave the line twenty pixels apart, and a label is printed between them.
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 20, 89, 300, 92, black);
+    fill(image, 20, 109, 300, 112, black);
+    drawLettering(image, 40, 140, 100);
+
+    const document = createDocument(
+        [createTip("t1", 300, 90, null), createTip("t2", 300, 110, null)],
+        [{ id: "l1", box: { x0: 40, y0: 94, x1: 140, y1: 106 }, glyphCount: 12, role: "unassigned", ocr: null }],
+    );
+    const issues = recoverStubTips(document, image);
+
+    assert.equal(issues.length, 0);
+    assert.equal(document.tips.length, 2);
+});

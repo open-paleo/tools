@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A row of four letters or more that reads as nothing is read once more with a wider
+  margin; a short name cropped close on a colored ground gave the reader no line to find.
+- A name beside a node's line with a hollow box between, the range of a tip drawn as an
+  outline, gets a tip as one with a solid mark does.
 - A branch drawn as nothing but a thick solid bar is read where the bar is one piece of
   ink with its node's line: the line may stand in the bar's own first columns.
 - In a nest of dashed ghost lineages, three kept lines each way or more, the pieces left
