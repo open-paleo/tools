@@ -494,28 +494,43 @@ function filterExtreme(image: GrayImage, radius: number, alongX: boolean, bright
     const length = alongX ? width : height;
     const lines = alongX ? height : width;
     const step = alongX ? 1 : width;
+    // The positions still in the running for the window's extreme, best first: each is
+    // entered once and dropped once, so a line costs its length whatever the radius.
+    const queue = new Int32Array(length);
+    // The darkest is the brightest of the negative.
+    const flip = brightest ? 0 : 255;
 
     for (let line = 0; line < lines; line++)
     {
         const start = alongX ? line * width : line;
+        let head = 0;
+        let tail = 0;
+        let entered = 0;
 
         for (let position = 0; position < length; position++)
         {
-            const first = Math.max(0, position - radius);
             const last = Math.min(length - 1, position + radius);
-            let extreme = image.data[start + first * step];
 
-            for (let other = first + 1; other <= last; other++)
+            while (entered <= last)
             {
-                const value = image.data[start + other * step];
+                const value = image.data[start + entered * step] ^ flip;
 
-                if (brightest ? value > extreme : value < extreme)
+                while (tail > head && (image.data[start + queue[tail - 1] * step] ^ flip) <= value)
                 {
-                    extreme = value;
+                    tail--;
                 }
+
+                queue[tail] = entered;
+                tail++;
+                entered++;
             }
 
-            data[start + position * step] = extreme;
+            while (queue[head] < position - radius)
+            {
+                head++;
+            }
+
+            data[start + position * step] = image.data[start + queue[head] * step];
         }
     }
 

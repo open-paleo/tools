@@ -246,6 +246,24 @@ export function flattenGrayBands(image: RgbaImage, maxChroma: number): GroundRes
     const { width, height, data } = image;
     const radius = Math.max(12, Math.round(0.02 * Math.min(width, height)));
     const gray = convertToGray(image);
+    // A band's pixel is neutral and within six levels of a ground between 130 and 250, and
+    // no pixel is brighter than its ground: so it is itself between 124 and 250. Where too
+    // few pixels are, there are no bands, and the ground need not be estimated.
+    let candidates = 0;
+
+    for (let index = 0; index < width * height; index++)
+    {
+        const offset = 4 * index;
+        const chroma = Math.max(data[offset], data[offset + 1], data[offset + 2]) - Math.min(data[offset], data[offset + 1], data[offset + 2]);
+
+        candidates += chroma <= maxChroma && gray.data[index] >= 124 && gray.data[index] < 250 ? 1 : 0;
+    }
+
+    if (candidates < bandShare * width * height)
+    {
+        return { image, grounds: 0 };
+    }
+
     const ground = estimateBackground(gray, radius);
     let banded = 0;
 
