@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Lineages drawn as outlined bars, filled where there are fossils and white where there
+  are none, are read once each (`outlined-bars-read` in the QC list): on a figure with
+  ten such bars or more, half of them five times as long as broad, each is redrawn as a
+  line along its middle. The two long sides of a bar were read as two branches.
+
 ## 0.20.0 (2026-11-29)
 
 - Names set in bold colored type in rows so close that letters run together are read from

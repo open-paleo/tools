@@ -26,6 +26,7 @@ import { assignBoxedNames } from "./clade-boxes.ts";
 import { assessReading } from "./assess.ts";
 import { eraseDottedLines, fillHatchedBars, joinDashedLines, joinDashedNests } from "./dots.ts";
 import { eraseHatchedBand } from "./hatching.ts";
+import { drawOutlinedBranches } from "./outlined.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
@@ -2430,7 +2431,9 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // dashes, where a dashed branch alone runs from the tree.
     const nested = joinDashedNests(turnedImage, parameters.inkThreshold);
     const dashedLevel = joinDashedLines(nested.image, parameters.inkThreshold);
-    const dashed = { image: dashedLevel.image, lines: dashedLevel.lines + nested.lines };
+    // And lineages drawn as outlined bars are redrawn as lines.
+    const unbarred = drawOutlinedBranches(dashedLevel.image, parameters.inkThreshold);
+    const dashed = { image: unbarred.image, lines: dashedLevel.lines + nested.lines };
     // And bars drawn in hatching are filled.
     const hatched = fillHatchedBars(dashed.image, parameters.inkThreshold);
     const flattened = flattenWedges(hatched.image, parameters.inkThreshold);
@@ -2492,6 +2495,11 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     if (hatched.lines > 0)
     {
         orientationIssues.push({ severity: "info", code: "hatched-bars-filled", message: `${hatched.lines} bar(s) drawn in hatching were read as solid bars`, subject: null });
+    }
+
+    if (unbarred.bars > 0)
+    {
+        orientationIssues.push({ severity: "info", code: "outlined-bars-read", message: `${unbarred.bars} lineage(s) drawn as outlined bars were read as branches`, subject: null });
     }
 
     if (dashed.lines > 0)
