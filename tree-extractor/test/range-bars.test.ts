@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../src/core/types.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
-import { carryTipsThroughBars } from "../src/core/range-bars.ts";
+import { carryTipsThroughBars, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
 const slate = [76, 92, 118];
@@ -163,4 +163,92 @@ test("carryTipsThroughBars: lettering is not followed as a bar, and a far name i
     assert.equal(issues.length, 0);
     assert.equal(document.textLines[0].box.x0, 203);
     assert.equal(document.textLines[1].role, "unassigned");
+});
+
+test("recoverStubTips: a name beside a node's line, with a dash and a small bar between, gets a tip", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    // The node's line, one branch with its name, and a stub: a dash and a block.
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 20, 59, 200, 62, black);
+    drawLettering(image, 206, 300, 60);
+    fill(image, 26, 99, 32, 102, black);
+    fill(image, 35, 94, 50, 106, black);
+    drawLettering(image, 58, 150, 100);
+
+    const document = createDocument(
+        [createTip("t1", 200, 60, "l1")],
+        [
+            { id: "l1", box: { x0: 206, y0: 54, x1: 300, y1: 66 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 58, y0: 94, x1: 150, y1: 106 }, glyphCount: 12, role: "unassigned", ocr: null },
+        ],
+    );
+    const issues = recoverStubTips(document, image);
+
+    assert.equal(issues.length, 1);
+    assert.equal(document.tips.length, 2);
+    assert.equal(document.tips[1].textLine, "l2");
+    assert.equal(document.tips[1].parent, "n1");
+    assert.deepEqual(document.nodes[0].children, ["t1", document.tips[1].id]);
+    assert.equal(document.textLines[1].role, "tip");
+});
+
+test("recoverStubTips: a label printed beside a node's line is no tip", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 20, 59, 200, 62, black);
+    drawLettering(image, 206, 300, 60);
+    drawLettering(image, 26, 120, 100);
+
+    const document = createDocument(
+        [createTip("t1", 200, 60, "l1")],
+        [
+            { id: "l1", box: { x0: 206, y0: 54, x1: 300, y1: 66 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 26, y0: 94, x1: 120, y1: 106 }, glyphCount: 12, role: "unassigned", ocr: null },
+        ],
+    );
+    const issues = recoverStubTips(document, image);
+
+    assert.equal(issues.length, 0);
+    assert.equal(document.tips.length, 1);
+    assert.equal(document.textLines[1].role, "unassigned");
+});
+
+test("recoverStubTips: a stub that leaves a second upright shares a new node with the branch at its far end", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    // The node's line; a short stem to a second upright, whose lower end turns to a named
+    // tip and whose upper end carries the stub.
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 20, 119, 31, 122, black);
+    fill(image, 30, 99, 33, 142, black);
+    fill(image, 30, 139, 200, 142, black);
+    drawLettering(image, 206, 300, 140);
+    fill(image, 36, 99, 42, 102, black);
+    fill(image, 45, 94, 60, 106, black);
+    drawLettering(image, 68, 160, 100);
+
+    const document = createDocument(
+        [createTip("t1", 200, 140, "l1")],
+        [
+            { id: "l1", box: { x0: 206, y0: 134, x1: 300, y1: 146 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 68, y0: 94, x1: 160, y1: 106 }, glyphCount: 12, role: "unassigned", ocr: null },
+        ],
+    );
+    const issues = recoverStubTips(document, image);
+
+    assert.equal(issues.length, 1);
+    assert.equal(document.nodes.length, 2);
+
+    const node = document.nodes[1];
+
+    assert.equal(node.parent, "n1");
+    assert.deepEqual(document.nodes[0].children, [node.id]);
+    assert.deepEqual(node.children, [document.tips[1].id, "t1"]);
+    assert.equal(document.tips[0].parent, node.id);
+    assert.equal(document.tips[1].parent, node.id);
 });

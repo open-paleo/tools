@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A name beside a node's line with only the mark of its range between, a dash and a
+  small bar too short to trace as a branch, gets a tip (`stub-tips-recovered` in the QC
+  list). Where the mark leaves a short second upright that runs on to a sister, the two
+  share a new node.
 - A branch drawn in dashes as small as dots is no longer erased as a dotted guide line: a
   run of marks longer than they are thick, from a line of the tree to the bar of a tip, is
   kept, also where a rule of the time scale crosses it.

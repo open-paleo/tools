@@ -30,7 +30,7 @@ import { drawOutlinedBranches } from "./outlined.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
-import { carryTipsThroughBars } from "./range-bars.ts";
+import { carryTipsThroughBars, recoverStubTips } from "./range-bars.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
 import { blankPictures, clearDarkGrounds, flattenFlatGrounds, flattenGrayBands, liftColoredGround } from "./grounds.ts";
 import { straightenForks } from "./forks.ts";
@@ -3201,6 +3201,13 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // Clade brackets, axes and legends trace into small pieces beside the tree; they go now,
     // before any label of theirs is read.
     document.qc.push(...pruneDecorations(document));
+
+    // A name left without a tip beside a node's line, with only the mark of its range
+    // between. After the decorations go: a piece beside the tree may have held the name.
+    if (slantedTrace === null)
+    {
+        document.qc.push(...recoverStubTips(document, image));
+    }
 
     if (chooseRoot(document))
     {
