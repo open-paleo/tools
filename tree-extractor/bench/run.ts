@@ -268,6 +268,8 @@ type SummaryRow = {
 const benchDir = path.dirname(url.fileURLToPath(import.meta.url));
 const outDir = path.join(benchDir, "out");
 const skipOcr = process.argv.includes("--no-ocr");
+// With --steps the time each step takes is printed for every case.
+const withSteps = process.argv.includes("--steps");
 const strict = process.argv.includes("--strict");
 
 // Cases whose image was there and whose extraction threw.
@@ -405,10 +407,11 @@ for (const caseDir of caseDirs)
     }
 
     let document: ExtractionDocument;
+    const stepTimings: Record<string, number> = {};
 
     try
     {
-        document = await extractTree(await loadImage(imagePath), { ocr, names, knownNames, knownClades, source: benchCase.image, region: benchCase.region ?? null, exclude: benchCase.exclude, liftColoredGround: benchCase.lift_ground === true, parameters: overrides });
+        document = await extractTree(await loadImage(imagePath), { stepTimings: withSteps ? stepTimings : undefined, ocr, names, knownNames, knownClades, source: benchCase.image, region: benchCase.region ?? null, exclude: benchCase.exclude, liftColoredGround: benchCase.lift_ground === true, parameters: overrides });
     }
     catch (error)
     {
@@ -429,6 +432,18 @@ for (const caseDir of caseDirs)
 
     console.log(`== ${caseName}`);
     console.log(`timings: ${formatTimings(document.timings)}`);
+
+    if (withSteps)
+    {
+        const parts = new Array<string>();
+
+        for (const step of Object.keys(stepTimings))
+        {
+            parts.push(`${step}=${Math.round(stepTimings[step])}`);
+        }
+
+        console.log(`steps: ${parts.join("; ")}`);
+    }
 
     if (newick === null)
     {

@@ -279,6 +279,11 @@ export const defaultParameters: Parameters = {
 };
 
 /**
+ * Notes that a step has ended, for measuring how long each takes.
+ */
+export type StepRecorder = (step: string) => void;
+
+/**
  * Inputs to one extraction run.
  */
 export type ExtractOptions = {
@@ -344,6 +349,12 @@ export type ExtractOptions = {
      * Receives stage progress, or null.
      */
     progress: ProgressReporter | null;
+
+    /**
+     * Where the time each step takes is added up, in milliseconds by step name, over every
+     * reading of the figure; for measuring. Left out, nothing is recorded.
+     */
+    stepTimings?: Record<string, number>;
 };
 
 /**
@@ -431,10 +442,19 @@ export type PreparedMasks = {
  *   spacing sets no floor for the letter height.
  * @param keepRows - Whether the floor the row spacing sets on the letter height is dropped
  *   where it loses the rows; not for a slanted figure, whose level frame has no rows to keep.
+ * @param recordStep - Called at the end of each part with its name, for measuring; or null.
  * @returns The masks and the glyph height.
  */
-export function prepareMasks(image: RgbaImage, parameters: Parameters, rowsFarApart = false, keepRows = false): PreparedMasks
+export function prepareMasks(image: RgbaImage, parameters: Parameters, rowsFarApart = false, keepRows = false, recordStep: StepRecorder | null = null): PreparedMasks
 {
+    function mark(step: string): void
+    {
+        if (recordStep !== null)
+        {
+            recordStep(step);
+        }
+    }
+
     const gray = convertToGray(image);
     let textInk = createDarkMask(image, parameters.inkThreshold, false, parameters.maxChroma);
     // Lines drawn in color join the line ink; colored markers and fills stay out of it and are
@@ -512,6 +532,7 @@ export function prepareMasks(image: RgbaImage, parameters: Parameters, rowsFarAp
     // A rough text pass learns the glyph size and finds glyph pixels to keep out of the line art.
     // The runs stripped as line art must be longer than a letter stroke, so when the first pass
     // finds large glyphs the strip is scaled up and the pass repeated.
+    mark("masks, color and ink");
     let stripHorizontal = parameters.glyphStripHorizontalRun;
     let stripVertical = parameters.glyphStripVerticalRun;
     let roughStrip = dilate(createLongRunMask(textInk, stripHorizontal, stripVertical), 1);
@@ -530,7 +551,9 @@ export function prepareMasks(image: RgbaImage, parameters: Parameters, rowsFarAp
     // strip never grows (Longrich 2010, bold italic names 35 pixels tall read as letters of
     // 12, and every name was line art). The figure's pieces of ink give the height without
     // a strip, and where that is well above what the pass found, the pass is run from it.
+    mark("masks, rough text");
     const printedHeight = measureTypeHeight(image, null, parameters).median;
+    mark("masks, type height");
 
     if (printedHeight >= 1.5 * rough.glyphHeight && (2.3 * printedHeight > stripHorizontal || 1.7 * printedHeight > stripVertical))
     {
@@ -580,6 +603,7 @@ export function prepareMasks(image: RgbaImage, parameters: Parameters, rowsFarAp
     // loses strokes to it. Fainter pixels that touch certain text ink then rejoin the strokes.
     // Bold text at normal sizes is left alone, since its halo would merge letters and rows.
     // A profile override settles the question either way.
+    mark("masks, rough text");
     const fragmented = rough.fragmented;
     let widened = parameters.profileOverrides.widenText ?? (fragmented || rough.glyphHeight <= parameters.smallGlyphHeight);
     let runInk: Mask | null = null;
@@ -622,6 +646,7 @@ export function prepareMasks(image: RgbaImage, parameters: Parameters, rowsFarAp
         }
     }
 
+    mark("masks, widened text");
     const glyphHeight = rough.glyphHeight;
 
     // Strong ink minus glyphs, except that a glyph pixel on a long straight run of strong ink is a
@@ -2405,6 +2430,21 @@ function countPlacedTips(document: ExtractionDocument): number
 async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOptions> = {}): Promise<Reading>
 {
     const parameters = { ...defaultParameters, ...options.parameters };
+    const steps = options.stepTimings ?? null;
+    let stepClock = performance.now();
+
+    function recordStep(step: string): void
+    {
+        const now = performance.now();
+
+        if (steps !== null)
+        {
+            steps[step] = (steps[step] ?? 0) + now - stepClock;
+        }
+
+        stepClock = now;
+    }
+
     // A figure drawn light on dark, a scan printed in negative or a screenshot in a dark
     // theme, is turned into dark on light; everything after works on that.
     const inverted = isDrawnOnDark(givenImage);
@@ -2413,24 +2453,33 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     const unmasked = excluded.length === 0 ? readable : blankAreas(readable, excluded);
     // A colored ground behind the whole tree is lifted where the person said there is one.
     const uncolored = options.liftColoredGround === true ? liftColoredGround(unmasked) : { image: unmasked, grounds: 0 };
+    recordStep("prepare");
     // A band of slanted hatching ruled across the drawing goes before all else: its strokes
     // cut every branch they cross, and put ink around every pie and bar under them.
     const unhatched = eraseHatchedBand(uncolored.image);
+    recordStep("hatched band");
     const blanked = unhatched.image;
     // Gray bands behind the figure are lifted to white first of all: the rules ruled over
     // them are then thin gray on white.
     const boxed = resolveNodeBoxes(blanked);
+    recordStep("node boxes");
     // A flat ground of muted color behind a clade is lifted before it passes for ink.
     const leveled = flattenFlatGrounds(boxed.image);
+    recordStep("flat grounds");
     const pictured = options.findPictures === false ? { image: leveled.image, grounds: 0 } : blankPictures(leveled.image, parameters.maxChroma);
+    recordStep("pictures");
     const banded = flattenGrayBands(pictured.image, parameters.maxChroma);
+    recordStep("gray bands");
     // The rules of a time scale go next: turned, they are uprights the height of the tree.
     const unruled = eraseScaleRules(banded.image);
+    recordStep("scale rules");
     // Then dotted guide lines: their dots pass for letters, hundreds of them, and a
     // figure's letter height is then the height of a dot (Fiorillo 2014).
     const undotted = eraseDottedLines(unruled.image);
+    recordStep("dotted lines");
     // So does a ground as dark as ink, which would be one solid block of it.
     const cleared = clearDarkGrounds(undotted.image, parameters.maxChroma, parameters.lineThreshold, parameters.inkThreshold, parameters.coloredThreshold, parameters.coloredMinChroma);
+    recordStep("dark grounds");
     const sourceImage = cleared.image;
     const sourceRegion = options.region === undefined || options.region === null ? null : clampBox(options.region, sourceImage.width, sourceImage.height);
 
@@ -2446,12 +2495,14 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     const orientationStarted = performance.now();
     const inkAdaptation = parameters.adaptiveInk ? adaptInkThresholds(parameters, sourceCrop) : null;
     const orientationFind = parameters.rotation === "auto" ? detectOrientation(sourceCrop, parameters.inkThreshold, parameters.lineThreshold, parameters.maxChroma, parameters.coloredThreshold, parameters.coloredMinChroma, parameters.markerRadius) : null;
+    recordStep("orientation");
     const forced = parameters.rotation === "root-bottom" || parameters.rotation === "root-top" ? parameters.rotation : null;
     // Wedges that open to the right say where the tips are: the collapsed clades of a tree
     // with its root on the left. Their names stand under them, and by the branch ends alone
     // such a figure looks like one on its side (Yu 2018: no end with a label to its right,
     // five with one above).
     const opensRight = parameters.rotation === "auto" && flattenWedges(sourceCrop, parameters.inkThreshold).lines >= wedgesForFarRows;
+    recordStep("wedges, first look");
     const orientation: Orientation = forced ?? (orientationFind === null || opensRight ? "root-left" : orientationFind.orientation);
     const slantedFigure = parameters.slantedTrees && orientationFind !== null && orientationFind.slanted;
     const quarterTurns = orientation === "root-bottom" ? 1 : orientation === "root-top" ? 3 : 0;
@@ -2460,17 +2511,23 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // as it was before they were lifted.
     const bandedCrop = banded.grounds === 0 ? null : sourceRegion === null ? blanked : cropImage(blanked, sourceRegion);
     const tintImage = bandedCrop === null ? undefined : quarterTurns === 0 ? bandedCrop : rotateRgbaQuarter(bandedCrop, quarterTurns === 1);
+    recordStep("turn");
     // Branches drawn in dashes are drawn solid, now that the way the tree runs is known.
     // A nest of dashed lines that meet one another at corners goes first: its lines end on
     // dashes, where a dashed branch alone runs from the tree.
     const nested = joinDashedNests(turnedImage, parameters.inkThreshold);
+    recordStep("dashed nests");
     const dashedLevel = joinDashedLines(nested.image, parameters.inkThreshold);
+    recordStep("dashed lines");
     // And lineages drawn as outlined bars are redrawn as lines.
     const unbarred = drawOutlinedBranches(dashedLevel.image, parameters.inkThreshold);
+    recordStep("outlined bars");
     const dashed = { image: unbarred.image, lines: dashedLevel.lines + nested.lines };
     // And bars drawn in hatching are filled.
     const hatched = fillHatchedBars(dashed.image, parameters.inkThreshold);
+    recordStep("hatched bars");
     const flattened = flattenWedges(hatched.image, parameters.inkThreshold);
+    recordStep("wedges");
     const image = flattened.image;
     const orientationIssues = describeOrientation(orientationFind, quarterTurns);
 
@@ -2582,6 +2639,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
         const now = performance.now();
         timings[stage] = Math.round(now - clock);
         clock = now;
+        recordStep(stage === "masks" ? "masks, lines" : stage === "segments" ? "segments, after" : stage);
     }
 
     function announce(stage: string): void
@@ -2593,7 +2651,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     }
 
     announce("Preparing masks");
-    const { gray, textInk, runInk, lineInk, glyphMask, markers, paleMarkers, knownLines, fragmented, widened, glyphHeight, roughLines, rowsFarApart: farRows } = prepareMasks(image, parameters, flattened.lines >= wedgesForFarRows, !slantedFigure);
+    const { gray, textInk, runInk, lineInk, glyphMask, markers, paleMarkers, knownLines, fragmented, widened, glyphHeight, roughLines, rowsFarApart: farRows } = prepareMasks(image, parameters, flattened.lines >= wedgesForFarRows, !slantedFigure, recordStep);
     recordLap("masks");
     announce("Finding segments");
 
@@ -2727,6 +2785,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     const hollowDrawn = drawHollowBars(lineArt, thickness, Math.round(0.8 * glyphHeight), 3 * glyphHeight);
     drawHollowBars(inkForRuns, thickness, Math.round(0.8 * glyphHeight), 3 * glyphHeight);
     const probe = extractSegments(lineArt, minHorizontalRun, Number.MAX_SAFE_INTEGER);
+    recordStep("segments, before");
     const thicknesses = new Array<number>();
 
     // Only long pieces count: a silhouette or a box is a blob of wide runs, not a thick line,
@@ -2863,6 +2922,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     }
 
     // A branch run on to the vertical just behind the corner it turns begins at the corner.
+    recordStep("segments, extract");
     trimBranchesAtCorners(horizontals, keptVerticals, thickness, glyphHeight);
     // Two nodes' verticals standing end to end, a line width apart, are one line with a jog.
     const jogs = splitJoggedVerticals(keptVerticals, horizontals, lineArt, thickness, Math.max(4, Math.round(glyphHeight / 2)));
@@ -3348,6 +3408,8 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     {
         translateDocument(document, region.x0, region.y0);
     }
+
+    recordStep("finish");
 
     return { document, orientationFind };
 }

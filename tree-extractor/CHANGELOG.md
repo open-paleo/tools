@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The time each step takes can be measured: `stepTimings` in the options adds it up by
+  step, and `--steps` on the benchmark prints it for every case. The stage timings left
+  out the nine image steps that run first.
 - A small tree whose names stand far apart is no longer read with letters several times
   too tall, which made every branch shorter than a letter's stroke: where the printed type
   height is a quarter or less of what the text pass found, on a figure that is not
