@@ -1865,6 +1865,161 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
         }
     }
 
+    /**
+     * Meets the marker of a tip drawn on a pie: a small box with a dark outline, set on
+     * the pie's own color inside its rim, with the tip's name beside the pie and no line
+     * to it (Poole 2022, Dakotadon). It is erased with the pie otherwise. Met as the dot
+     * of a tip is, by a line to its middle.
+     *
+     * The marker is a piece of the pie's color closed in by darker ink on every side, at
+     * most twice as long as broad, filling its own box: a sector of the pie is a wedge
+     * and fills half of its box.
+     */
+    function addMarkerLinks(lettered: LetteredBox): void
+    {
+        const { box } = lettered;
+        const centerX = (box.x0 + box.x1 - 1) / 2;
+        const centerY = (box.y0 + box.y1 - 1) / 2;
+        const radius = lettered.radius ?? measureRadius(box);
+        const margin = 6;
+        const left = Math.max(0, box.x0 - margin);
+        const top = Math.max(0, box.y0 - margin);
+        const span = Math.min(width, box.x1 + margin) - left;
+        const rise = Math.min(height, box.y1 + margin) - top;
+        const seen = new Uint8Array(span * rise);
+        const stack = new Array<number>();
+        const least = Math.max(8, Math.round(0.25 * radius));
+        const most = Math.round(0.8 * radius);
+
+        function readLuminance(x: number, y: number): number
+        {
+            const offset = 4 * (y * width + x);
+
+            return 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2];
+        }
+
+        // The outline is a thin line, and soft at its edge: a pixel clearly darker than
+        // the lightest within two pixels of it is outline, as one dark outright is.
+        function isOutline(x: number, y: number): boolean
+        {
+            if (dark[y * width + x] === 1)
+            {
+                return true;
+            }
+
+            let lightest = 0;
+
+            for (let nearY = Math.max(0, y - 2); nearY <= Math.min(height - 1, y + 2); nearY++)
+            {
+                for (let nearX = Math.max(0, x - 2); nearX <= Math.min(width - 1, x + 2); nearX++)
+                {
+                    lightest = colored[nearY * width + nearX] === 1 ? Math.max(lightest, readLuminance(nearX, nearY)) : lightest;
+                }
+            }
+
+            return readLuminance(x, y) < lightest - 10;
+        }
+
+        for (let start = 0; start < span * rise; start++)
+        {
+            const startX = left + (start % span);
+            const startY = top + Math.floor(start / span);
+
+            if (seen[start] === 1 || colored[startY * width + startX] === 0 || isOutline(startX, startY))
+            {
+                continue;
+            }
+
+            let x0 = startX;
+            let x1 = startX;
+            let y0 = startY;
+            let y1 = startY;
+            let area = 0;
+            let closed = true;
+            seen[start] = 1;
+            stack.length = 0;
+            stack.push(startX, startY);
+
+            while (stack.length > 0)
+            {
+                const y = stack.pop() as number;
+                const x = stack.pop() as number;
+                area++;
+                x0 = Math.min(x0, x);
+                x1 = Math.max(x1, x);
+                y0 = Math.min(y0, y);
+                y1 = Math.max(y1, y);
+
+                for (let turn = 0; turn < 4; turn++)
+                {
+                    const nextX = x + (turn === 0 ? 1 : turn === 1 ? -1 : 0);
+                    const nextY = y + (turn === 2 ? 1 : turn === 3 ? -1 : 0);
+
+                    if (nextX < left || nextY < top || nextX >= left + span || nextY >= top + rise)
+                    {
+                        closed = false;
+                        continue;
+                    }
+
+                    if (dark[nextY * width + nextX] === 1)
+                    {
+                        continue;
+                    }
+
+                    // White beside it: the piece is open to the ground, and no marker.
+                    if (colored[nextY * width + nextX] === 0)
+                    {
+                        closed = false;
+                        continue;
+                    }
+
+                    if (isOutline(nextX, nextY))
+                    {
+                        continue;
+                    }
+
+                    if (seen[(nextY - top) * span + nextX - left] === 0)
+                    {
+                        seen[(nextY - top) * span + nextX - left] = 1;
+                        stack.push(nextX, nextY);
+                    }
+                }
+            }
+
+            const wide = x1 - x0 + 1;
+            const tall = y1 - y0 + 1;
+
+            if (!closed || wide < least || tall < least || wide > most || tall > most || Math.max(wide, tall) > 2 * Math.min(wide, tall) || 20 * area < 17 * wide * tall)
+            {
+                continue;
+            }
+
+            const dotX = Math.round((x0 + x1) / 2);
+            const dotY = Math.round((y0 + y1) / 2);
+            const across = Math.max(wide, tall) + 2;
+            let known = false;
+            let fromLeft = false;
+            let fromRight = false;
+
+            for (const link of lettered.links)
+            {
+                known = known || (link.dot !== undefined && Math.hypot(link.dot.x - dotX, link.dot.y - dotY) <= across);
+                fromLeft = fromLeft || (link.dot === undefined && link.side === "left");
+                fromRight = fromRight || (link.dot === undefined && link.side === "right");
+            }
+
+            // On the pie's middle it is no tip's marker but a mark of the node.
+            if (known || Math.hypot(dotX - centerX, dotY - centerY) < 0.3 * radius)
+            {
+                continue;
+            }
+
+            const level = Math.abs(dotX - centerX) >= Math.abs(dotY - centerY);
+
+            lettered.links.push({ side: level ? (dotX > centerX ? "right" : "left") : (dotY > centerY ? "bottom" : "top"), at: level ? dotY : dotX, neighbor: null, rim: { x: dotX, y: dotY }, dot: { x: dotX, y: dotY, breadth: across, toward: level ? null : fromLeft !== fromRight ? (fromLeft ? "right" : "left") : findNameSide(dotX, dotY, across) } });
+        }
+    }
+
     for (const lettered of found)
     {
         if (lettered.round === true)
@@ -1874,6 +2029,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
             if (!smallDiscs)
             {
                 addDotLinks(lettered);
+                addMarkerLinks(lettered);
             }
 
             for (const link of lettered.links)

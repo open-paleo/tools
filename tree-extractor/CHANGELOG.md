@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A tip whose marker is drawn on the pie of its node, with its name beside the pie and no
+  branch, is read: a small outlined box of the pie's own color inside the pie is met as
+  a tip's dot is.
 - Faster, with the same readings: the step that lifts gray bands no longer estimates the
   background of a figure that cannot have bands, and the background estimate costs one
   pass per line whatever its radius. About a fifth off the time of a reading.

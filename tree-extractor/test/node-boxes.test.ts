@@ -207,6 +207,44 @@ test("resolveNodeBoxes: pie charts on nodes become junctions", () =>
     assert.ok(readLuminance(result.image, 135, 400) < 10);
 });
 
+test("resolveNodeBoxes: a tip's marker drawn on a pie is met by a line from the node", () =>
+{
+    const image = createImage(1200, 900);
+
+    fill(image, 40, 399, 900, 402, black);
+
+    for (let node = 0; node < 5; node++)
+    {
+        const x = 150 + 150 * node;
+
+        fill(image, x - 1, 300, x + 2, 500, black);
+        drawPie(image, x, 400, 30);
+    }
+
+    // On the last pie, below and right of its middle: a box of the pie's own color with
+    // a dark outline one pixel thick.
+    fill(image, 755, 407, 771, 420, black);
+    fill(image, 756, 408, 770, 419, tan);
+
+    const result = resolveNodeBoxes(image);
+
+    assert.equal(result.pies, 5);
+
+    // A line stands where the marker was; the same place on the first pie is white.
+    let inked = 0;
+
+    for (let y = 405; y <= 422; y++)
+    {
+        for (let x = 753; x <= 773; x++)
+        {
+            inked += readLuminance(result.image, x, y) < 10 ? 1 : 0;
+        }
+    }
+
+    assert.ok(inked >= 10, `ink where the marker was: ${inked}`);
+    assert.ok(readLuminance(result.image, 162, 412) > 250);
+});
+
 test("resolveNodeBoxes: colored dots drawn on a branch are no pies, and are left as they are", () =>
 {
     const image = createImage(1200, 900);
