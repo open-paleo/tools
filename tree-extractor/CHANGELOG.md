@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- In a nest of dashed ghost lineages, three kept lines each way or more, the pieces left
+  dashed are joined by where they are: ink of the nest and small pieces within its box,
+  along rows and columns across a gap of a dash and a quarter. The stems one dash long at
+  the base of such a nest are read, and its tips join the tree in the right order.
 - The stub that joins a tip's dot to the pie of its node is cleared with the dot when the
   dot's branch is redrawn: a piece of it left before the name was read into the name's
   row, and the tip had no name.

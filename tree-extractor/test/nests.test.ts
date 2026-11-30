@@ -102,6 +102,41 @@ test("two dashed lines that meet at a corner between solid lines are drawn solid
     }
 });
 
+test("in a nest of three lineages a stem one dash long is joined, and a letter beside a line is not", () =>
+{
+    const image = createImage(400, 900);
+
+    // Three ghost lineages, one under the other: each a solid branch down to a dashed
+    // stem, a dashed bar from its foot, and a solid branch up.
+    for (const top of [0, 300, 600])
+    {
+        fill(image, 60, top + 20, 63, top + 100);
+        dash(image, true, top + 104, top + 200, 60);
+        dash(image, false, 64, 300, top + 196);
+        fill(image, 300, top + 100, 303, top + 199);
+    }
+
+    // On the first bar, a stem one dash long stands on a dash: one piece with it.
+    fill(image, 148, 188, 151, 196);
+    // And the stroke of a letter, taller than a dash, a few pixels right of the first stem.
+    fill(image, 70, 120, 74, 142);
+
+    const result = joinDashedNests(image, 128);
+
+    assert.ok(result.lines >= 6, `lines kept: ${result.lines}`);
+
+    // The bar is whole through the dash the stem stands on.
+    for (let x = 64; x < 290; x++)
+    {
+        assert.ok(isInk(result.image, x, 197), `the first bar is open at ${x}`);
+    }
+
+    for (let x = 64; x < 70; x++)
+    {
+        assert.ok(!isInk(result.image, x, 130), `the letter is joined to the stem at ${x}`);
+    }
+});
+
 test("dashed rules that a dashed branch crosses are left dashed", () =>
 {
     const image = createImage(400, 300);

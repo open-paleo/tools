@@ -745,6 +745,18 @@ type DashChain = {
 };
 
 /**
+ * Orders numbers ascending.
+ *
+ * @param first - A number.
+ * @param second - Another.
+ * @returns Negative, zero or positive.
+ */
+function compareNumbers(first: number, second: number): number
+{
+    return first - second;
+}
+
+/**
  * Orders dash chains' members along their line.
  *
  * @param left - A dash, as its start and its end along the line.
@@ -886,6 +898,8 @@ export function joinDashedNests(image: RgbaImage, threshold: number): DashedLine
 
     // The lines of the nest as drawn so far: what a short piece must meet on both sides.
     const nest = new Uint8Array(width * height);
+    // Which way each of those pixels' line runs: 1 for level, 2 for upright.
+    const nestWay = new Uint8Array(width * height);
     let settled = false;
 
     function fill(chain: DashChain, from: number, to: number): void
@@ -899,6 +913,7 @@ export function joinDashedNests(image: RgbaImage, threshold: number): DashedLine
                 if (settled)
                 {
                     nest[chain.upright ? along * width + across : across * width + along] = 1;
+                    nestWay[chain.upright ? along * width + across : across * width + along] = chain.upright ? 2 : 1;
                 }
             }
         }
@@ -1179,6 +1194,186 @@ export function joinDashedNests(image: RgbaImage, threshold: number): DashedLine
             {
                 fill(piece, piece.from - behind - (piece.far - piece.near), piece.to + ahead + (piece.far - piece.near));
                 piece.alive = false;
+            }
+        }
+    }
+
+    // Inside a nest of many lines the pieces left are joined by where they are, and not by
+    // their look: a stem one dash long stands on the dash it leaves as one piece shaped
+    // like an L or a T, no dash by any test, and its bar is then a dash short of its
+    // corner (Herne 2019, five lines of the nest left dashed so). Within the box the kept
+    // lines span, ink of the nest and of small pieces is joined along rows and columns
+    // across a gap of a dash's length and a quarter; two of the nest's lines that run side
+    // by side are not joined to one another. Only in a nest worth the name, three kept lines each way: one
+    // ghost lineage crossed by the dashed rules of a time scale keeps two or three lines
+    // in all, and its rules' dashes would be joined (Bellardini 2025, Tortosa 2014).
+    if (level >= 3 && upright >= 3)
+    {
+        const dashes = new Array<number>();
+        const nestBox = { x0: width, y0: height, x1: 0, y1: 0 };
+
+        for (const chain of chains)
+        {
+            if (!chain.alive)
+            {
+                continue;
+            }
+
+            dashes.push(chain.dash);
+            nestBox.x0 = Math.min(nestBox.x0, chain.upright ? chain.near : chain.from);
+            nestBox.x1 = Math.max(nestBox.x1, chain.upright ? chain.far : chain.to);
+            nestBox.y0 = Math.min(nestBox.y0, chain.upright ? chain.from : chain.near);
+            nestBox.y1 = Math.max(nestBox.y1, chain.upright ? chain.to : chain.far);
+        }
+
+        dashes.sort(compareNumbers);
+
+        const widest = Math.round(1.25 * dashes[Math.floor(dashes.length / 2)]);
+
+        // And a gap and a few pixels past the box each way: the line of the tree that a
+        // line of the nest runs on from begins just outside it.
+        nestBox.x0 = Math.max(0, nestBox.x0 - widest - 5);
+        nestBox.y0 = Math.max(0, nestBox.y0 - widest - 5);
+        nestBox.x1 = Math.min(width, nestBox.x1 + widest + 5);
+        nestBox.y1 = Math.min(height, nestBox.y1 + widest + 5);
+        // What may be joined: the nest's lines and the small pieces of ink, no larger
+        // either way than a dash and a line's breadth: a dash, or a dash with the stem
+        // that leaves it. The letters of a clade's name printed inside the nest are taller than
+        // that, and were joined into solid bars (Li 2011, "MACRONARIA").
+        const largest = dashes[Math.floor(dashes.length / 2)] + 4;
+        const joinable = new Uint8Array(width * height);
+
+        for (let y = nestBox.y0; y < nestBox.y1; y++)
+        {
+            for (let x = nestBox.x0; x < nestBox.x1; x++)
+            {
+                const label = labeling.labels[y * width + x];
+
+                if (label > 0)
+                {
+                    const { box, area } = labeling.components[label - 1];
+
+                    joinable[y * width + x] = box.x1 - box.x0 <= largest && box.y1 - box.y0 <= largest && area >= 4 ? 1 : 0;
+                }
+            }
+        }
+
+        // Whether the ink at a place runs on across the line being joined along, for a
+        // length or more: the place is on a line that crosses, not at the end of a dash.
+        function runsAcross(x: number, y: number, alongX: boolean, length: number): boolean
+        {
+            let run = 1;
+
+            for (const way of [-1, 1])
+            {
+                for (let step = 1; step <= length; step++)
+                {
+                    const atX = alongX ? x : x + way * step;
+                    const atY = alongX ? y + way * step : y;
+
+                    if (atX < 0 || atY < 0 || atX >= width || atY >= height || work[atY * width + atX] === 0)
+                    {
+                        break;
+                    }
+
+                    run++;
+                }
+            }
+
+            return run >= length;
+        }
+
+        // Whether the ink at a place runs along the line being joined for five pixels or
+        // more, longer than a line is thick: the place is the end of a dash on that line.
+        function runsAlong(x: number, y: number, alongX: boolean, length = 5): boolean
+        {
+            let run = 1;
+
+            for (const way of [-1, 1])
+            {
+                for (let step = 1; step < length; step++)
+                {
+                    const atX = alongX ? x + way * step : x;
+                    const atY = alongX ? y : y + way * step;
+
+                    if (atX < 0 || atY < 0 || atX >= width || atY >= height || work[atY * width + atX] === 0)
+                    {
+                        break;
+                    }
+
+                    run++;
+                }
+            }
+
+            return run >= length;
+        }
+
+        // The dashes of each line first, end to end, so that every line is whole before
+        // the corners are looked at: a line still in dashes does not show as one that
+        // crosses, and a row between two such lines joined them through a gap of each.
+        for (let pass = 0; pass < 4; pass++)
+        {
+            const ends = pass < 2;
+
+            for (const alongX of [true, false])
+            {
+                const lines = alongX ? nestBox.y1 - nestBox.y0 : nestBox.x1 - nestBox.x0;
+                const length = alongX ? nestBox.x1 - nestBox.x0 : nestBox.y1 - nestBox.y0;
+
+                for (let line = 0; line < lines; line++)
+                {
+                    let last = -1;
+                    let lastAcross = false;
+                    let lastDashEnd = false;
+                    let lastMine = false;
+                    let lastAlong = false;
+
+                    for (let position = 0; position < length; position++)
+                    {
+                        const x = alongX ? nestBox.x0 + position : nestBox.x0 + line;
+                        const y = alongX ? nestBox.y0 + line : nestBox.y0 + position;
+                        const index = y * width + x;
+
+                        if (work[index] === 0)
+                        {
+                            continue;
+                        }
+
+                        const mine = nest[index] === 1 || joinable[index] === 1;
+                        // Two lines of the nest that run side by side are not joined to
+                        // one another: each crosses the row, and neither runs along it.
+                        const across = nestWay[index] === (alongX ? 2 : 1) || runsAcross(x, y, alongX, 2 * widest);
+
+                        const dashEnd = !ends || runsAlong(x, y, alongX);
+
+                        // A line of the tree that is no part of the nest is joined to as
+                        // well, where it runs along the row and the nest's ink meets its
+                        // end: a solid branch that goes on in dashes.
+                        // Such a line runs on for two gaps' length at the least: the stroke
+                        // of a letter printed across the nest is shorter, and the letters
+                        // of a clade's name were joined one to the next into a solid bar
+                        // (Li 2011, "MACRONARIA").
+                        const paired = (mine && lastMine) || (mine && lastAlong) || (lastMine && runsAlong(x, y, alongX, 2 * widest));
+
+                        if (paired && last >= 0 && position - last - 1 >= 1 && position - last - 1 <= widest && !(across && lastAcross) && dashEnd && lastDashEnd)
+                        {
+                            for (let between = last + 1; between < position; between++)
+                            {
+                                const at = alongX ? y * width + nestBox.x0 + between : (nestBox.y0 + between) * width + x;
+
+                                work[at] = 1;
+                                nest[at] = 1;
+                                nestWay[at] = alongX ? 1 : 2;
+                            }
+                        }
+
+                        last = position;
+                        lastMine = mine;
+                        lastAlong = runsAlong(x, y, alongX, 2 * widest);
+                        lastAcross = across;
+                        lastDashEnd = dashEnd;
+                    }
+                }
             }
         }
     }
