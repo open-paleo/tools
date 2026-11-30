@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A branch drawn as nothing but a thick solid bar is read where the bar is one piece of
+  ink with its node's line: the line may stand in the bar's own first columns.
 - In a nest of dashed ghost lineages, three kept lines each way or more, the pieces left
   dashed are joined by where they are: ink of the nest and small pieces within its box,
   along rows and columns across a gap of a dash and a quarter. The stems one dash long at

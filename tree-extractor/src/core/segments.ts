@@ -3027,7 +3027,10 @@ export function findBarBranches(bars: Array<Box>, verticals: Array<Segment>, hor
             const { box } = vertical;
 
             // Not the edge of a box or a symbol, which is thinner than the figure's lines.
-            if (box.x1 - box.x0 >= Math.max(2, thickness / 2) && box.x1 >= bar.x0 - shortest && box.x1 <= bar.x0 + 2 && box.y0 <= middle && box.y1 > middle && (node === null || box.x1 > node.x1))
+            // The vertical may stand in the bar's own first columns: a bar that begins at
+            // the node's line is one piece of ink with it, and begins where it does (Herne
+            // 2019, Dryosauridae and Styracosterna, each a bar from its node to its name).
+            if (box.x1 - box.x0 >= Math.max(2, thickness / 2) && box.x1 >= bar.x0 - shortest && box.x1 <= bar.x0 + thickness + 2 && box.x0 <= bar.x0 + 2 && box.y0 <= middle && box.y1 > middle && (node === null || box.x1 > node.x1))
             {
                 node = box;
             }
