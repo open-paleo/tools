@@ -290,12 +290,58 @@ export function findLetteredBoxes(image: RgbaImage, smallDiscs = false): Array<L
 }
 
 /**
- * Surveys a figure for lettered boxes and for the thin colored pieces behind its drawing.
+ * The inks of a figure that a survey for boxes works from, and what is the same whether
+ * the usual discs are looked for or the small ones: made once for both surveys.
+ */
+type SurveyInk = {
+    /**
+     * Dark pixels: lines and lettering.
+     */
+    dark: Uint8Array;
+
+    /**
+     * Pixels of color that are not dark.
+     */
+    colored: Uint8Array;
+
+    /**
+     * Dark or colored.
+     */
+    solid: Uint8Array;
+
+    /**
+     * Pixels of plain bars, level strips of one color with no outline.
+     */
+    plain: Uint8Array;
+
+    /**
+     * Side of the square a box is at least as thick as.
+     */
+    size: number;
+
+    /**
+     * The solid ink that such a square fits in.
+     */
+    opened: Uint8Array;
+
+    /**
+     * Summed-area table of the dark ink.
+     */
+    darkTable: Int32Array;
+
+    /**
+     * Summed-area table of the solid ink.
+     */
+    solidTable: Int32Array;
+};
+
+/**
+ * Makes the inks a survey for boxes works from.
  *
  * @param image - The figure.
- * @returns The survey.
+ * @returns The inks.
  */
-function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
+function prepareSurveyInk(image: RgbaImage): SurveyInk
 {
     const { width, height, data } = image;
     const count = width * height;
@@ -391,6 +437,23 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
             }
         }
     }
+
+    return { dark, colored, solid, plain, size, opened: openMask(solid, width, height, size), darkTable: sumMask(dark, width, height), solidTable: sumMask(solid, width, height) };
+}
+
+/**
+ * Surveys a figure for lettered boxes and for the thin colored pieces behind its drawing.
+ *
+ * @param image - The figure.
+ * @param smallDiscs - Whether small discs are looked for in place of the usual ones.
+ * @param ink - The figure's inks, where a survey before this one made them.
+ * @returns The survey.
+ */
+function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prepareSurveyInk(image)): BoxSurvey
+{
+    const { width, height, data } = image;
+    const count = width * height;
+    const { dark, colored, solid, plain, size, opened, darkTable, solidTable } = ink;
 
     // Finds where solid ink ends above or below a point.
     function findBarEdge(x: number, y: number, way: number): number
@@ -535,14 +598,11 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false): BoxSurvey
         bare[index] = plain[index] === 1 || (smallDiscs && luminance >= 200 && chroma < 12) ? 0 : solid[index];
     }
 
-    const opened = openMask(solid, width, height, size);
     // Small pies are looked for with a smaller square, still thicker than any line, when
     // the figure has none of the usual size (Zhang 2024: pies of 22 pixels where the
     // square for boxes is 29).
     const discSize = smallDiscs ? Math.max(8, Math.round(size / 2.5)) : size;
     const round = openMask(bare, width, height, discSize);
-    const darkTable = sumMask(dark, width, height);
-    const solidTable = sumMask(solid, width, height);
     const labels = new Uint8Array(count);
     const found = new Array<LetteredBox>();
 
@@ -2339,14 +2399,15 @@ function compareNumbers(first: number, second: number): number
  */
 export function resolveNodeBoxes(image: RgbaImage): NodeBoxResult
 {
-    const usual = resolveSurveyed(image, surveyBoxes(image));
+    const ink = prepareSurveyInk(image);
+    const usual = resolveSurveyed(image, surveyBoxes(image, false, ink));
 
     if (usual.nodes > 0 || usual.pies > 0)
     {
         return usual;
     }
 
-    return resolveSurveyed(image, surveyBoxes(image, true));
+    return resolveSurveyed(image, surveyBoxes(image, true, ink));
 }
 
 /**

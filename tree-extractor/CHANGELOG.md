@@ -5,6 +5,8 @@
 - Faster, with the same readings: the step that lifts gray bands no longer estimates the
   background of a figure that cannot have bands, and the background estimate costs one
   pass per line whatever its radius. About a fifth off the time of a reading.
+- The survey for boxes and pies makes its first masks once for its two passes; the step
+  is about a seventh faster, with the same readings.
 - The time each step takes can be measured: `stepTimings` in the options adds it up by
   step, and `--steps` on the benchmark prints it for every case. The stage timings left
   out the nine image steps that run first.
