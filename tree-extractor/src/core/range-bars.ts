@@ -354,7 +354,10 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
 
         for (const node of document.nodes)
         {
-            if (node.x > row.box.x0 + thickness || !reaches(node, middle))
+            // The upright may stand inside the row's first two glyphs: a row takes in the
+            // stem that arrives at the node's line with the mark that leaves it (Boyd
+            // 2015, Notohypsilophodon and Callovosaurus on a ladder a few pixels apart).
+            if (node.x > row.box.x0 + 2 * glyph || !reaches(node, middle))
             {
                 continue;
             }

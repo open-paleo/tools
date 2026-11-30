@@ -37,7 +37,7 @@ import { straightenForks } from "./forks.ts";
 import { resolveStaircases } from "./staircase.ts";
 import { normalizeName, scoreName } from "./matching.ts";
 import { clampBox, cropImage, rotateBox, scaleDocument, translateDocument } from "./geometry.ts";
-import { deleteTip } from "./edit.ts";
+import { deleteTip, sortChildren } from "./edit.ts";
 
 /**
  * Tunable thresholds for the pipeline. Defaults suit figures around 1000 to 2500 pixels wide.
@@ -950,6 +950,88 @@ type RowPart = {
      */
     glyphCount: number;
 };
+
+/**
+ * Cuts a row back to a line of the tree that crosses it near its start. On a ladder of
+ * nodes a few pixels apart, the stem from one node to the next, the stub of a tip and the
+ * tip's marker stand on one level before the tip's name, and the row takes them all in: the
+ * stem is then lettering that no branch may be, its node's line ends on nothing, and the
+ * name goes to that end, at the wrong node (Qiu 2025, Compsognathus).
+ *
+ * The line is line ink from a glyph over the row to a glyph under it, within two glyphs of
+ * the row's start, with six glyphs of row left after it.
+ *
+ * @param box - The row.
+ * @param lineInk - Ink known for line.
+ * @param glyphHeight - Glyph height in pixels.
+ * @returns The row, cut back where such a line crosses it.
+ */
+function cutRowAtUpright(box: Box, lineInk: Mask, glyphHeight: number): Box
+{
+    const top = Math.max(0, box.y0 - glyphHeight);
+    const bottom = Math.min(lineInk.height, box.y1 + glyphHeight);
+    let cut = -1;
+
+    for (let x = box.x0 + 1; x <= Math.min(lineInk.width - 1, box.x0 + 2 * glyphHeight); x++)
+    {
+        let inked = 0;
+
+        for (let y = top; y < bottom; y++)
+        {
+            inked += lineInk.data[y * lineInk.width + x];
+        }
+
+        if (inked === bottom - top && box.x1 - x >= 6 * glyphHeight)
+        {
+            cut = x;
+        }
+    }
+
+    // And what is cut off holds a stem: a level run of line ink nearly from the row's
+    // start to the line. The lines drawn for a pie stand before a name with nothing level
+    // between, and cut there the name's tip was lost (Poole 2022, Dakotadon).
+    let stemmed = false;
+
+    for (let y = box.y0; y < box.y1 && cut >= 0 && !stemmed; y++)
+    {
+        let inked = 0;
+
+        for (let x = box.x0; x < cut; x++)
+        {
+            inked += lineInk.data[y * lineInk.width + x];
+        }
+
+        stemmed = cut - box.x0 >= 4 && 5 * inked >= 4 * (cut - box.x0);
+    }
+
+    // And the stem leaves the end of a line: just before the row's start a line of the
+    // tree comes down to the row, or up to it, and stops there, the corner where one node
+    // hands on to the next. A line that runs on past the row both ways has the row's
+    // first piece as a branch of its own, short as it is, and what follows is that
+    // branch's tip (Boyd 2015, Notohypsilophodon on a stub of eight pixels; Wang 2024,
+    // where no line stands at the row's start at all).
+    let over = 0;
+    let under = 0;
+
+    for (let offset = 1; offset <= glyphHeight && cut >= 0; offset++)
+    {
+        let above = 0;
+        let below = 0;
+
+        for (let x = Math.max(0, box.x0 - 6); x <= box.x0; x++)
+        {
+            above = Math.max(above, box.y0 - offset >= 0 ? lineInk.data[(box.y0 - offset) * lineInk.width + x] : 0);
+            below = Math.max(below, box.y1 - 1 + offset < lineInk.height ? lineInk.data[(box.y1 - 1 + offset) * lineInk.width + x] : 0);
+        }
+
+        over += above;
+        under += below;
+    }
+
+    const cornered = (5 * over >= 4 * glyphHeight && 5 * under <= glyphHeight) || (5 * under >= 4 * glyphHeight && 5 * over <= glyphHeight);
+
+    return cut < 0 || !stemmed || !cornered ? box : { x0: cut + 2, y0: box.y0, x1: box.x1, y1: box.y1 };
+}
 
 /**
  * Parts the rough rows that a line runs through the middle of: a number, a branch's stub and
@@ -2849,6 +2931,8 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // through them; elsewhere a row with a stretch of line in it is a label with its bar.
     for (const line of splitRowsAtLines(roughLines, glyphMask, knownLines ?? lineInk, glyphHeight, knownLines === null))
     {
+        line.box = cutRowAtUpright(line.box, lineInk, glyphHeight);
+
         // Touching letters, or an underscore joining words, can make a whole label one component.
         const width = line.box.x1 - line.box.x0;
         const wordsMerged = width >= 6 * glyphHeight;
@@ -3260,6 +3344,44 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     if (slantedTrace === null)
     {
         document.qc.push(...resolveStaircases(document, createDarkMask(image, parameters.lineThreshold, true, parameters.maxChroma), thickness));
+    }
+
+    // A tip that ends on the line of a sister node, a connector's length from its parent,
+    // is that node's stem read twice: on a ladder of nodes a few pixels apart the next node
+    // is joined to its parent by the short connector between their lines, and the same
+    // few pixels, traced as a branch, end on the node's line as a tip with the node beside
+    // it. The name printed there belongs to a tip of that node, so the tip is handed to
+    // the node: left with its parent it sat one node too high (Boyd 2015, Callovosaurus).
+    if (slantedTrace === null)
+    {
+        for (const tip of document.tips)
+        {
+            let parent: TreeNode | null = null;
+            let sister: TreeNode | null = null;
+
+            for (const node of document.nodes)
+            {
+                parent = node.id === tip.parent ? node : parent;
+            }
+
+            for (const node of document.nodes)
+            {
+                if (parent !== null && node.parent === parent.id && tip.x - parent.x <= 2 * glyphHeight && Math.abs(tip.x - node.x) <= thickness + 2 && tip.y >= node.y0 - thickness && tip.y <= node.y1 + thickness)
+                {
+                    sister = node;
+                }
+            }
+
+            if (parent === null || sister === null)
+            {
+                continue;
+            }
+
+            parent.children.splice(parent.children.indexOf(tip.id), 1);
+            sister.children.push(tip.id);
+            tip.parent = sister.id;
+            sortChildren(document, sister);
+        }
     }
 
     assignLabels(document);

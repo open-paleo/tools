@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- On a ladder of nodes a few pixels apart, the stem from one node to the next is no longer
+  taken into the row of the name printed after it: a row is cut back to a line of the
+  tree that crosses it near its start, where a stem runs to that line from the end of
+  another. The name went to the end of the stem, at the wrong node.
+- A tip that ends on the line of its own sister node, a connector's length from its
+  parent, is that node's stem read twice, and is handed to the node.
+- A name beside a node's line gets its tip also where the line stands inside the row's
+  first two letters' width.
 - A row of four letters or more that reads as nothing is read once more with a wider
   margin; a short name cropped close on a colored ground gave the reader no line to find.
 - A name beside a node's line with a hollow box between, the range of a tip drawn as an
