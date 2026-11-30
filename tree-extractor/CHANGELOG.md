@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A branch drawn in dashes as small as dots is no longer erased as a dotted guide line: a
+  run of marks longer than they are thick, from a line of the tree to the bar of a tip, is
+  kept, also where a rule of the time scale crosses it.
 - Lineages drawn as outlined bars, filled where there are fossils and white where there
   are none, are read once each (`outlined-bars-read` in the QC list): on a figure with
   ten such bars or more, half of them five times as long as broad, each is redrawn as a

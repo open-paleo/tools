@@ -53,6 +53,23 @@ function compareDotRows(left: Component, right: Component): number
 }
 
 /**
+ * Measures the gap between two runs of dots on one line, in dots' lengths.
+ *
+ * @param before - The earlier run.
+ * @param after - The later one.
+ * @param alongX - Whether they share a row.
+ * @returns The gap, as a multiple of the length of the earlier run's last dot.
+ */
+function measureRunGap(before: Array<Component>, after: Array<Component>, alongX: boolean): number
+{
+    const last = before[before.length - 1].box;
+    const next = after[0].box;
+    const length = Math.max(1, alongX ? last.x1 - last.x0 : last.y1 - last.y0);
+
+    return (alongX ? next.x0 - last.x1 : next.y0 - last.y1) / length;
+}
+
+/**
  * Finds the runs of evenly spaced dots among dots that share a row or a column.
  *
  * @param dots - Dots of one row or column, in order along it.
@@ -131,7 +148,9 @@ export function eraseDottedLines(image: RgbaImage): DottedLineResult
     const rows = new Map<number, Array<Component>>();
     const columns = new Map<number, Array<Component>>();
 
-    for (const component of findConnectedComponents(dark).components)
+    const labeling = findConnectedComponents(dark);
+
+    for (const component of labeling.components)
     {
         const { box } = component;
 
@@ -164,6 +183,106 @@ export function eraseDottedLines(image: RgbaImage): DottedLineResult
     const erased = new Set<Component>();
     let lines = 0;
 
+    // What a run of dashes comes to past one of its ends: 1 for a line of the drawing, a
+    // piece of ink many dots across; 2 for a bar, ink that runs on for two dashes and
+    // stands two to twelve dashes' breadth tall; 0 for neither.
+    function findEnd(run: Array<Component>, alongX: boolean, forward: boolean): number
+    {
+        const dot = forward ? run[run.length - 1].box : run[0].box;
+        const length = alongX ? dot.x1 - dot.x0 : dot.y1 - dot.y0;
+        const breadth = alongX ? dot.y1 - dot.y0 : dot.x1 - dot.x0;
+        const across = Math.floor(alongX ? (dot.y0 + dot.y1) / 2 : (dot.x0 + dot.x1) / 2);
+        const end = forward ? (alongX ? dot.x1 : dot.y1) : (alongX ? dot.x0 : dot.y0) - 1;
+
+        function isInk(along: number, offset: number): boolean
+        {
+            const x = alongX ? along : across + offset;
+            const y = alongX ? across + offset : along;
+
+            return x >= 0 && y >= 0 && x < width && y < height && dark.data[y * width + x] === 1;
+        }
+
+        // Past a dash or two that fell out of the run, where a rule crosses it: white for
+        // more than three dashes ends the looking.
+        let blank = 0;
+
+        for (let step = 0; step <= 24 * length && blank <= 3 * length; step++)
+        {
+            const along = forward ? end + step : end - step;
+
+            if (!isInk(along, 0))
+            {
+                blank++;
+                continue;
+            }
+
+            blank = 0;
+
+            const piece = labeling.components[labeling.labels[(alongX ? across : along) * width + (alongX ? along : across)] - 1].box;
+
+            // How far the ink runs on, and how tall it stands a little way in.
+            let onward = 0;
+
+            while (onward <= 3 * length && isInk(forward ? along + onward : along - onward, 0))
+            {
+                onward++;
+            }
+
+            const inside = forward ? along + Math.min(onward - 1, length) : along - Math.min(onward - 1, length);
+            let tall = 1;
+
+            for (const way of [-1, 1])
+            {
+                for (let offset = 1; offset <= 14 * breadth && isInk(inside, way * offset); offset++)
+                {
+                    tall++;
+                }
+            }
+
+            if (onward > 2 * length && tall >= 2 * breadth && tall <= 12 * breadth)
+            {
+                return 2;
+            }
+
+            if (piece.x1 - piece.x0 > 6 * largest || piece.y1 - piece.y0 > 6 * largest)
+            {
+                return 1;
+            }
+
+            step += onward - 1;
+        }
+
+        return 0;
+    }
+
+    // A branch drawn in dashes as small as dots is no guide line: its dashes are longer
+    // than they are thick, it leaves a line of the tree at one end, and at the other it
+    // ends in the bar of its tip. A guide line's dots are round, or it runs from frame to
+    // frame (Tortosa 2014, six branches of 7 by 4 pixel dashes erased so, and their tips
+    // never made).
+    function isDashedBranch(head: Array<Component>, tail: Array<Component>, run: Array<Component>, alongX: boolean): boolean
+    {
+        let long = 0;
+
+        for (const dot of run)
+        {
+            const length = alongX ? dot.box.x1 - dot.box.x0 : dot.box.y1 - dot.box.y0;
+            const breadth = alongX ? dot.box.y1 - dot.box.y0 : dot.box.x1 - dot.box.x0;
+
+            long += 2 * length >= 3 * breadth ? 1 : 0;
+        }
+
+        if (4 * long < 3 * run.length)
+        {
+            return false;
+        }
+
+        const before = findEnd(head, alongX, false);
+        const after = findEnd(tail, alongX, true);
+
+        return (before === 1 && after === 2) || (before === 2 && after === 1);
+    }
+
     for (const [groups, alongX] of [[rows, true], [columns, false]] as Array<[Map<number, Array<Component>>, boolean]>)
     {
         for (const dots of groups.values())
@@ -175,8 +294,33 @@ export function eraseDottedLines(image: RgbaImage): DottedLineResult
 
             dots.sort(alongX ? compareDotColumns : compareDotRows);
 
-            for (const run of findEvenRuns(dots, alongX))
+            const found = findEvenRuns(dots, alongX);
+
+            for (let at = 0; at < found.length; at++)
             {
+                const run = found[at];
+
+                // A rule that crosses the branch takes a dash of it, and the branch comes
+                // as two runs with the crossing between: they are judged as one, from
+                // the first's beginning to the last's end.
+                let first = at;
+                let last = at;
+
+                while (first > 0 && measureRunGap(found[first - 1], found[first], alongX) <= 4)
+                {
+                    first--;
+                }
+
+                while (last < found.length - 1 && measureRunGap(found[last], found[last + 1], alongX) <= 4)
+                {
+                    last++;
+                }
+
+                if (isDashedBranch(found[first], found[last], run, alongX))
+                {
+                    continue;
+                }
+
                 let fresh = 0;
 
                 for (const dot of run)
