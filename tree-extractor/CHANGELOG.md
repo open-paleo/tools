@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A small tree whose names stand far apart is no longer read with letters several times
+  too tall, which made every branch shorter than a letter's stroke: where the printed type
+  height is a quarter or less of what the text pass found, on a figure that is not
+  slanted, the pass is run again with the rows taken as far apart.
 - A name beside a node's line with only the mark of its range between, a dash and a
   small bar too short to trace as a branch, gets a tip (`stub-tips-recovered` in the QC
   list). Where the mark leaves a short second upright that runs on to a sister, the two

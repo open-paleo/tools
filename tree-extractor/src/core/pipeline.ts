@@ -414,6 +414,12 @@ export type PreparedMasks = {
      * Text lines from the rough pass, used to reject line art that lies inside a row of text.
      */
     roughLines: Array<TextLine>;
+
+    /**
+     * Whether the rows were taken to stand far apart: as asked, or because the printed
+     * height showed the row spacing had raised the letter height wrongly.
+     */
+    rowsFarApart: boolean;
 };
 
 /**
@@ -542,6 +548,34 @@ export function prepareMasks(image: RgbaImage, parameters: Parameters, rowsFarAp
         }
     }
 
+    // And the other way about. Rows that stand far apart look like one row broken in
+    // pieces, and the pass raises its height to mend them; the strip then grows past every
+    // branch of a small tree (Prieto-Marquez 2011, five names 22 pixels tall and 230 apart
+    // read as letters of 105, and no level branch was a line). Where the printed height is
+    // a quarter of what the pass found or under, the pass is run again taking the rows for
+    // far apart, and stands if it then agrees with the printed height and loses no row.
+    // Not at a third or a half: there the taller height is as often the right one (Novas
+    // 2013, 67 against 22, lost four names of ten read so). And not on a slanted figure,
+    // whose level frame has pieces of slanted names for rows (Turner 2012 figs. 1 and 5).
+    let farApart = rowsFarApart;
+
+    if (!rowsFarApart && keepRows && 4 * printedHeight <= rough.glyphHeight)
+    {
+        const seededHorizontal = Math.max(parameters.glyphStripHorizontalRun, Math.round(2.3 * printedHeight));
+        const seededVertical = Math.max(parameters.glyphStripVerticalRun, Math.round(1.7 * printedHeight));
+        const seededStrip = dilate(createLongRunMask(textInk, seededHorizontal, seededVertical), 1);
+        const seeded = detectTextLines(textInk, { lineArtMask: seededStrip, minY: parameters.textMinY, markerMask: roughMarkers, rowsFarApart: true, keepRows });
+
+        if (seeded.glyphHeight >= 0.7 * printedHeight && seeded.glyphHeight <= 1.5 * printedHeight && seeded.lines.length >= rough.lines.length)
+        {
+            stripHorizontal = seededHorizontal;
+            stripVertical = seededVertical;
+            roughStrip = seededStrip;
+            rough = seeded;
+            farApart = true;
+        }
+    }
+
     // A thin font breaks into fragments at the strict threshold, and very small text always
     // loses strokes to it. Fainter pixels that touch certain text ink then rejoin the strokes.
     // Bold text at normal sizes is left alone, since its halo would merge letters and rows.
@@ -573,7 +607,7 @@ export function prepareMasks(image: RgbaImage, parameters: Parameters, rowsFarAp
         runInk = applyHysteresis(textInk, faint);
         textInk = applyHysteresis(textInk, faintStrokes);
         roughStrip = dilate(createLongRunMask(textInk, stripHorizontal, stripVertical), 1);
-        rough = detectTextLines(textInk, { lineArtMask: roughStrip, minY: parameters.textMinY, markerMask: roughMarkers, rowsFarApart, keepRows });
+        rough = detectTextLines(textInk, { lineArtMask: roughStrip, minY: parameters.textMinY, markerMask: roughMarkers, rowsFarApart: farApart, keepRows });
 
         // Widening is meant to mend letters. Where it leaves fewer than half the rows the
         // plain ink gave, it has joined letters and rows instead, and the plain ink stands
@@ -631,7 +665,7 @@ export function prepareMasks(image: RgbaImage, parameters: Parameters, rowsFarAp
     const weakInk = subtractMask(subtractMask(faint, invertMask(nearStrong)), dilate(rough.glyphMask, 4));
     const lineInk = closeMask(applyHysteresis(strongLines, weakInk), parameters.closeRadius);
 
-    return { gray, textInk, runInk: runInk ?? textInk, lineInk, glyphMask: rough.glyphMask, markers: colored.fat, paleMarkers, knownLines, fragmented, widened, glyphHeight, roughLines: rough.lines };
+    return { gray, textInk, runInk: runInk ?? textInk, lineInk, glyphMask: rough.glyphMask, markers: colored.fat, paleMarkers, knownLines, fragmented, widened, glyphHeight, roughLines: rough.lines, rowsFarApart: farApart };
 }
 
 /**
@@ -2559,7 +2593,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     }
 
     announce("Preparing masks");
-    const { gray, textInk, runInk, lineInk, glyphMask, markers, paleMarkers, knownLines, fragmented, widened, glyphHeight, roughLines } = prepareMasks(image, parameters, flattened.lines >= wedgesForFarRows, !slantedFigure);
+    const { gray, textInk, runInk, lineInk, glyphMask, markers, paleMarkers, knownLines, fragmented, widened, glyphHeight, roughLines, rowsFarApart: farRows } = prepareMasks(image, parameters, flattened.lines >= wedgesForFarRows, !slantedFigure);
     recordLap("masks");
     announce("Finding segments");
 
@@ -3066,7 +3100,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     const lineArtMask = slantedTrace === null
         ? dilate(keepInkInBoxes(lineArtBoxes, textInk, glyphMask, thickness), 1)
         : dilate(slantedTrace.skeleton, Math.max(1, Math.round(thickness / 2) + 1));
-    const text = detectTextLines(smallDiscs.length + markChains.length === 0 ? textInk : blankMaskAreas(textInk, [...smallDiscs, ...markChains]), { lineArtMask, minY: parameters.textMinY, markerMask: unionMask(markers, paleMarkers), rowsFarApart: flattened.lines >= wedgesForFarRows, keepRows: !slantedFigure });
+    const text = detectTextLines(smallDiscs.length + markChains.length === 0 ? textInk : blankMaskAreas(textInk, [...smallDiscs, ...markChains]), { lineArtMask, minY: parameters.textMinY, markerMask: unionMask(markers, paleMarkers), rowsFarApart: farRows || flattened.lines >= wedgesForFarRows, keepRows: !slantedFigure });
 
     // Labels set at a slant are found again in a level frame of their own; the level rows in
     // that zone, fragments of the same labels, give way to them.
