@@ -1759,10 +1759,34 @@ function dropAxisTips(document: ExtractionDocument, glyphHeight: number): Array<
     }
 
     const onAxis = new Array<string>();
+    // The column most tips end on, where half of them or more end on one: a tip that ends
+    // there with a row of its own beside it is a tip of the tree, and the line taken for
+    // an axis is the long branch to its node (Poole 2022z, Agilisaurus and Hexinlusaurus,
+    // sisters on a short node at the end of a branch 600 pixels long, crossed by six
+    // others).
+    const columns = new Map<number, number>();
+    let column = -1;
+    let most = 0;
 
     for (const tip of document.tips)
     {
-        if (tip.y >= axis.y0 - glyphHeight && tip.y <= axis.y1 + glyphHeight && tip.x >= axis.x0 - 2 * glyphHeight && tip.x <= axis.x1 + 2 * glyphHeight)
+        const key = Math.round(tip.x / 4);
+        const count = (columns.get(key) ?? 0) + 1;
+
+        columns.set(key, count);
+
+        if (count > most)
+        {
+            most = count;
+            column = key;
+        }
+    }
+
+    for (const tip of document.tips)
+    {
+        const aligned = 2 * most >= document.tips.length && Math.abs(Math.round(tip.x / 4) - column) <= 1 && tip.textLine !== null;
+
+        if (!aligned && tip.y >= axis.y0 - glyphHeight && tip.y <= axis.y1 + glyphHeight && tip.x >= axis.x0 - 2 * glyphHeight && tip.x <= axis.x1 + 2 * glyphHeight)
         {
             onAxis.push(tip.id);
         }

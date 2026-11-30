@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A tip is no longer dropped as the end of a time axis where it ends on the column most
+  tips end on and has a row of its own: a long branch crossed by several others was
+  taken for an axis, and the two tips of the node at its end were dropped.
 - On a ladder of nodes a few pixels apart, the stem from one node to the next is no longer
   taken into the row of the name printed after it: a row is cut back to a line of the
   tree that crosses it near its start, where a stem runs to that line from the end of
