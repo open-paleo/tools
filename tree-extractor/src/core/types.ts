@@ -149,6 +149,12 @@ export type TextLine = {
      * slant; absent for a row in the figure's own frame.
      */
     frame?: RotatedFrame;
+
+    /**
+     * For a name set in several lines and read as one: the box of each line, first line
+     * first, in the row's frame. Absent for a row of one line.
+     */
+    lines?: Array<Box>;
 };
 
 /**

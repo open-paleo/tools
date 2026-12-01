@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Names printed level over the tips of a tree drawn upward are read (`level-names-paired`
+  in the QC list): after the figure is turned they stand on their side at the branch
+  ends, and are found again in a frame turned back. A name in several lines is read line
+  by line; `TextLine.lines` holds the lines' boxes.
+- Shaded pictures in color with no frame, set by each tip, are left out
+  (`renders-blanked`): three or more of one size.
 - A branch drawn as a solid bar is read where it leaves the end of the first of several
   node lines a few pixels apart, held as one broad vertical at that stage, and a name
   follows the bar.

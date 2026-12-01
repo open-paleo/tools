@@ -32,8 +32,9 @@ import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
 import { carryTipsThroughBars, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
 import { splitLadderNodes } from "./ladders.ts";
+import { pairLevelNames } from "./level-names.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
-import { blankPictures, clearDarkGrounds, flattenFlatGrounds, flattenGrayBands, invertDarkLabels, liftColoredGround } from "./grounds.ts";
+import { blankPictures, blankRenders, clearDarkGrounds, flattenFlatGrounds, flattenGrayBands, invertDarkLabels, liftColoredGround } from "./grounds.ts";
 import { straightenForks } from "./forks.ts";
 import { resolveStaircases } from "./staircase.ts";
 import { normalizeName, scoreName } from "./matching.ts";
@@ -2595,7 +2596,10 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     recordStep("flat grounds");
     const pictured = options.findPictures === false ? { image: leveled.image, grounds: 0 } : blankPictures(leveled.image, parameters.maxChroma);
     recordStep("pictures");
-    const banded = flattenGrayBands(pictured.image, parameters.maxChroma);
+    // And renders without a frame, shaded shapes in color set among the branches.
+    const rendered = options.findPictures === false ? { image: pictured.image, grounds: 0 } : blankRenders(pictured.image, parameters.maxChroma);
+    recordStep("renders");
+    const banded = flattenGrayBands(rendered.image, parameters.maxChroma);
     recordStep("gray bands");
     // The rules of a time scale go next: turned, they are uprights the height of the tree.
     const unruled = eraseScaleRules(banded.image);
@@ -2660,6 +2664,11 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     recordStep("wedges");
     const image = flattened.image;
     const orientationIssues = describeOrientation(orientationFind, quarterTurns);
+
+    if (rendered.grounds > 0)
+    {
+        orientationIssues.push({ severity: "info", code: "renders-blanked", message: `${rendered.grounds} shaded picture(s) in color among the branches were left out`, subject: null });
+    }
 
     if (pictured.grounds > 0)
     {
@@ -3696,6 +3705,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
         document.qc.push(...recoverStubTips(document, image));
         document.qc.push(...recoverSisterStubTips(document, image));
         document.qc.push(...splitLadderNodes(document, image));
+        document.qc.push(...pairLevelNames(document, textInk, lineArtMask));
     }
 
     if (chooseRoot(document))

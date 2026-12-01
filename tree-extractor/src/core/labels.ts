@@ -1580,6 +1580,24 @@ export async function readLabels(
             const condensing = line.frame === undefined ? document.profile.font.condensing : 1;
             line.ocr = await ocr.recognize(cropAndScale(chooseSource(line), line.box, 3, scale, scale * condensing), "text");
 
+            // A name set in several lines is read line by line and joined: the reader takes
+            // one line at a time.
+            if (line.lines !== undefined && line.lines.length > 1)
+            {
+                const words = new Array<string>();
+                let confidence = 100;
+
+                for (const part of line.lines)
+                {
+                    const reading = await ocr.recognize(cropAndScale(chooseSource(line), part, 3, scale, scale * condensing), "text");
+
+                    words.push(reading.text);
+                    confidence = Math.min(confidence, reading.confidence);
+                }
+
+                line.ocr = { text: words.join(" ").trim(), confidence };
+            }
+
             // A row of letters that reads as nothing is read once more with a wider margin:
             // a short name on a colored ground, cropped close, gave the reader no line of
             // text to find (Boyd 2015, "Tawa hallae", read at once with ten pixels more).

@@ -913,3 +913,140 @@ export function invertDarkLabels(image: RgbaImage): GroundResult
 
     return { image: { width, height, data: turned }, grounds: boxes.length, boxes };
 }
+
+/**
+ * Blanks the renders set among a tree: a shaded model or a painting in color with no frame,
+ * an irregular shape a tenth of the image's shorter side both ways. Its shading is hundreds
+ * of pieces of ink, and its outline traces as branches (Knoll 2019, a 3D render over each
+ * of six tips: nineteen tips found, the tree turned the wrong way, no name read).
+ * `blankPictures` takes a picture that fills its box; this takes one that does not.
+ *
+ * The shape is one piece of colored ink once small gaps are closed, filling three tenths to
+ * 85 hundredths of its box, textured in its colors (neighboring colored pixels far apart in
+ * tone, over a hundredth of it or more), with little black in it. A band or a clade's box
+ * is flat; a colored bar is flat and fills its box. And only where the figure has three or
+ * more such shapes of one size.
+ *
+ * @param image - Image.
+ * @param maxChroma - Largest channel spread still neutral.
+ * @returns The image with such shapes white, and how many there were.
+ */
+export function blankRenders(image: RgbaImage, maxChroma: number): GroundResult
+{
+    const { width, height, data } = image;
+    const colored: Mask = { width, height, data: new Uint8Array(width * height) };
+    let any = 0;
+
+    for (let index = 0; index < width * height; index++)
+    {
+        const offset = 4 * index;
+        const strongest = Math.max(data[offset], data[offset + 1], data[offset + 2]);
+        const chroma = strongest - Math.min(data[offset], data[offset + 1], data[offset + 2]);
+
+        colored.data[index] = chroma > maxChroma + 10 ? 1 : 0;
+        any += colored.data[index];
+    }
+
+    const shorter = Math.min(width, height);
+
+    if (any < 0.01 * width * height)
+    {
+        return { image, grounds: 0 };
+    }
+
+    const radius = Math.max(4, Math.round(0.008 * shorter));
+    const closed = erode(dilate(colored, radius), radius);
+    const labeling = findConnectedComponents(closed);
+    const taken = new Array<number>();
+    const boxes = new Array<Box>();
+
+    for (let label = 1; label <= labeling.components.length; label++)
+    {
+        const { box, area } = labeling.components[label - 1];
+        const boxWidth = box.x1 - box.x0;
+        const boxHeight = box.y1 - box.y0;
+
+        if (Math.min(boxWidth, boxHeight) < 0.1 * shorter || area < 0.3 * boxWidth * boxHeight || area >= 0.85 * boxWidth * boxHeight)
+        {
+            continue;
+        }
+
+        let textured = 0;
+        let inked = 0;
+
+        for (let y = box.y0; y < box.y1; y++)
+        {
+            for (let x = box.x0 + 1; x < box.x1; x++)
+            {
+                const index = y * width + x;
+
+                if (labeling.labels[index] !== label)
+                {
+                    continue;
+                }
+
+                const strongest = Math.max(data[4 * index], data[4 * index + 1], data[4 * index + 2]);
+
+                inked += colored.data[index] === 0 && strongest < 110 ? 1 : 0;
+
+                if (colored.data[index] === 1 && colored.data[index - 1] === 1)
+                {
+                    const here = 0.299 * data[4 * index] + 0.587 * data[4 * index + 1] + 0.114 * data[4 * index + 2];
+                    const before = 0.299 * data[4 * index - 4] + 0.587 * data[4 * index - 3] + 0.114 * data[4 * index - 2];
+
+                    textured += Math.abs(here - before) >= 25 ? 1 : 0;
+                }
+            }
+        }
+
+        if (100 * textured >= area && 100 * inked < 3 * area)
+        {
+            taken.push(label);
+            boxes.push(box);
+        }
+    }
+
+    // A figure that sets a render by each tip has several, of one size: three or more,
+    // the smallest six tenths as broad as the largest. One such shape, or two, or three of
+    // unlike sizes, is a clade's wash, a map or a group of colored bars, and by size,
+    // filling and texture alone these are not to be told from a render: taken out on one
+    // shape, four figures lost twelve names between them (Zheng 2018, Pinheiro 2018).
+    let smallest = Infinity;
+    let largest = 0;
+
+    for (const box of boxes)
+    {
+        const side = Math.min(box.x1 - box.x0, box.y1 - box.y0);
+
+        smallest = Math.min(smallest, side);
+        largest = Math.max(largest, side);
+    }
+
+    if (taken.length < 3 || 10 * smallest < 6 * largest)
+    {
+        return { image, grounds: 0 };
+    }
+
+    // The shape and its soft rim: what of it is colored, a few pixels out.
+    const shapes: Mask = { width, height, data: new Uint8Array(width * height) };
+
+    for (let index = 0; index < width * height; index++)
+    {
+        shapes.data[index] = taken.includes(labeling.labels[index]) ? 1 : 0;
+    }
+
+    const grown = dilate(shapes, 3);
+    const blanked = new Uint8ClampedArray(data);
+
+    for (let index = 0; index < width * height; index++)
+    {
+        if (grown.data[index] === 1)
+        {
+            blanked[4 * index] = 255;
+            blanked[4 * index + 1] = 255;
+            blanked[4 * index + 2] = 255;
+        }
+    }
+
+    return { image: { width, height, data: blanked }, grounds: taken.length, boxes };
+}
