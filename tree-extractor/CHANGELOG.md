@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A tree with its character changes drawn on it is read: rows of small circles, open and
+  solid, along every branch, with a number over and under each. The numbers, far smaller
+  than the figure's type, are erased (`tiny-lettering-erased` in the QC list) and the
+  circles taken off the branches (`branch-marks-removed`). On such a figure a node's line
+  may bend into each child through a shoulder up to four letter heights long, and a node
+  that is all shoulder, with no straight piece, is given a line.
 - Slanted tip labels that stand several letters apart are all found: the rows in the
   slanted frame are taken for far apart, one to a tip. They had been taken for one row in
   pieces, the letter height raised, and the lower names lost.

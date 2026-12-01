@@ -34,7 +34,7 @@ import { carryTipsThroughBars, recoverSisterStubTips, recoverStubTips } from "./
 import { splitLadderNodes } from "./ladders.ts";
 import { pairLevelNames, pairStackedNames } from "./level-names.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
-import { blankPictures, blankRenders, clearDarkGrounds, flattenFlatGrounds, flattenGrayBands, invertDarkLabels, liftColoredGround } from "./grounds.ts";
+import { blankPictures, blankRenders, clearDarkGrounds, eraseTinyLettering, removeBranchMarks, flattenFlatGrounds, flattenGrayBands, invertDarkLabels, liftColoredGround } from "./grounds.ts";
 import { straightenForks } from "./forks.ts";
 import { resolveStaircases } from "./staircase.ts";
 import { normalizeName, scoreName } from "./matching.ts";
@@ -2580,7 +2580,17 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     const readable = inverted ? invertImage(givenImage) : givenImage;
     const unmasked = excluded.length === 0 ? readable : blankAreas(readable, excluded);
     // A colored ground behind the whole tree is lifted where the person said there is one.
-    const uncolored = options.liftColoredGround === true ? liftColoredGround(unmasked) : { image: unmasked, grounds: 0 };
+    // Lettering far smaller than the figure's type, numbers printed by the hundred along
+    // the branches, goes before anything is measured on the image.
+    const typeHeight = measureTypeHeight(unmasked, null, parameters).tallest;
+    const unlettered = eraseTinyLettering(unmasked, typeHeight);
+    // A figure so lettered sets its numbers on rows of marks along the branches, and only
+    // one with such marks is touched: specks by the hundred are stippling or hatching as
+    // well (Rauhut 2016b). The marks are taken off first, while their lines are whole, and
+    // the numbers after.
+    const marked = unlettered.grounds === 0 ? unlettered : removeBranchMarks(unmasked, typeHeight);
+    const unnumbered = marked.grounds === 0 ? { image: unmasked, grounds: 0 } : { image: eraseTinyLettering(marked.image, typeHeight, 0.5).image, grounds: unlettered.grounds };
+    const uncolored = options.liftColoredGround === true ? liftColoredGround(unnumbered.image) : { image: unnumbered.image, grounds: 0 };
     recordStep("prepare");
     // A band of slanted hatching ruled across the drawing goes before all else: its strokes
     // cut every branch they cross, and put ink around every pie and bar under them.
@@ -2664,6 +2674,16 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     recordStep("wedges");
     const image = flattened.image;
     const orientationIssues = describeOrientation(orientationFind, quarterTurns);
+
+    if (unnumbered.grounds > 0)
+    {
+        orientationIssues.unshift({ severity: "info", code: "tiny-lettering-erased", message: `${unnumbered.grounds} piece(s) of lettering far smaller than the figure's type were left out`, subject: null });
+    }
+
+    if (unnumbered.grounds > 0)
+    {
+        orientationIssues.unshift({ severity: "info", code: "branch-marks-removed", message: "the marks drawn in rows on the branches were taken off them, so that each branch is a plain line", subject: null });
+    }
 
     if (rendered.grounds > 0)
     {
@@ -3261,7 +3281,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // A stem run together with the bar of a tip beyond its node is two branches.
     if (!slantedFigure)
     {
-        const corners = squareRoundedCorners(verticals, horizontals, textInk, Math.round(1.2 * glyphHeight));
+        const corners = squareRoundedCorners(verticals, horizontals, textInk, Math.round((unnumbered.grounds > 0 ? 2 : 1.2) * glyphHeight), unnumbered.grounds > 0 ? Math.round(4 * glyphHeight) : undefined);
 
         if (corners > 0)
         {

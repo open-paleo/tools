@@ -2215,10 +2215,12 @@ type RoundedCorner = {
  * @param horizontals - Horizontal segments; changed in place.
  * @param ink - All dark ink: the turn of a corner is as small as a letter and may have been
  *   sorted with the lettering.
- * @param reach - Largest radius of a corner.
+ * @param reach - Largest radius of a corner, across.
+ * @param drop - Largest reach of a corner along the vertical, where it is longer than across:
+ *   a shoulder that runs down a good way before it turns (Tschopp 2012).
  * @returns How many corners were squared.
  */
-export function squareRoundedCorners(verticals: Array<Segment>, horizontals: Array<Segment>, ink: Mask, reach: number): number
+export function squareRoundedCorners(verticals: Array<Segment>, horizontals: Array<Segment>, ink: Mask, reach: number, drop = reach): number
 {
     const { width, height, data } = ink;
     let squared = 0;
@@ -2259,7 +2261,7 @@ export function squareRoundedCorners(verticals: Array<Segment>, horizontals: Arr
             const below = middle - vertical.box.y1;
             const beyond = Math.max(above, below);
 
-            if (beyond < 2 || beyond > reach)
+            if (beyond < 2 || beyond > drop)
             {
                 continue;
             }
@@ -2267,7 +2269,13 @@ export function squareRoundedCorners(verticals: Array<Segment>, horizontals: Arr
             const end = above > below ? vertical.box.y0 : vertical.box.y1;
             const center = Math.round((vertical.box.x0 + vertical.box.x1) / 2);
 
-            if (hasInkNear(Math.round((center + horizontal.box.x0) / 2), Math.round((end + middle) / 2)))
+            // The curve passes the middle of the chord on a small corner; on a large one it
+            // bows toward the square corner, seven tenths of the way there from the far
+            // point of the quarter turn.
+            const bowX = Math.round(horizontal.box.x0 + 0.707 * (center - horizontal.box.x0));
+            const bowY = Math.round(end + 0.707 * (middle - end));
+
+            if (hasInkNear(Math.round((center + horizontal.box.x0) / 2), Math.round((end + middle) / 2)) || (drop > reach && hasInkNear(bowX, bowY)))
             {
                 corners.push({ vertical, horizontal, atTop: above > below });
             }
@@ -2277,7 +2285,21 @@ export function squareRoundedCorners(verticals: Array<Segment>, horizontals: Arr
     // A figure drawn this way has a corner at every end of every vertical. A figure drawn
     // square has a branch here and there that begins near a vertical's end with a letter
     // between, and is left as it is.
-    if (corners.length < 6 || corners.length < verticals.length)
+    // Where the corners are large the figure is known to be drawn so, and what is left of
+    // its small lettering stands among the verticals: only those as tall as a corner count.
+    let counted = verticals.length;
+
+    if (drop > reach)
+    {
+        counted = 0;
+
+        for (const vertical of verticals)
+        {
+            counted += vertical.box.y1 - vertical.box.y0 >= reach ? 1 : 0;
+        }
+    }
+
+    if (corners.length < 6 || corners.length < counted)
     {
         return 0;
     }
@@ -2295,6 +2317,90 @@ export function squareRoundedCorners(verticals: Array<Segment>, horizontals: Arr
 
         corner.horizontal.box.x0 = corner.vertical.box.x0;
         squared++;
+    }
+
+    return drop > reach ? squared + drawArcNodes(verticals, horizontals, hasInkNear, reach, drop) : squared;
+}
+
+/**
+ * Draws the line of a node that is all corner: two shoulders that meet at the end of the
+ * parent's branch, with no straight piece between them, so that no vertical is found there
+ * (Tschopp 2012, one node of its ten). Where a branch ends, and one
+ * branch begins above it and one below, each a corner away with ink round the turn, and no
+ * vertical stands there, one is set at the branch's end and the two are carried back to it.
+ *
+ * @param verticals - Vertical segments; added to.
+ * @param horizontals - Horizontal segments; changed in place.
+ * @param hasInkNear - Whether ink lies near a point.
+ * @param reach - Largest radius of a corner, across.
+ * @param drop - Largest reach of a corner along the vertical.
+ * @returns How many corners were squared.
+ */
+function drawArcNodes(verticals: Array<Segment>, horizontals: Array<Segment>, hasInkNear: (x: number, y: number) => boolean, reach: number, drop: number): number
+{
+    let highest = 0;
+    let squared = 0;
+
+    for (const vertical of verticals)
+    {
+        highest = Math.max(highest, Number(vertical.id.slice(1)) || 0);
+    }
+
+    for (const parent of horizontals)
+    {
+        const end = parent.box.x1;
+        const level = Math.round((parent.box.y0 + parent.box.y1) / 2);
+        let standing = false;
+
+        for (const vertical of verticals)
+        {
+            standing = standing || (vertical.box.x0 >= end - reach && vertical.box.x0 <= end + reach && vertical.box.y0 <= level + drop && vertical.box.y1 >= level - drop && vertical.box.y1 - vertical.box.y0 >= 6);
+        }
+
+        if (standing)
+        {
+            continue;
+        }
+
+        let upper: Segment | null = null;
+        let lower: Segment | null = null;
+
+        for (const child of horizontals)
+        {
+            const middle = Math.round((child.box.y0 + child.box.y1) / 2);
+            const across = child.box.x0 - end;
+            const away = Math.abs(middle - level);
+
+            if (child === parent || across < 3 || across > reach || away < 6 || away > drop)
+            {
+                continue;
+            }
+
+            if (!hasInkNear(Math.round(child.box.x0 + 0.707 * (end - child.box.x0)), Math.round(level + 0.707 * (middle - level))))
+            {
+                continue;
+            }
+
+            if (middle < level)
+            {
+                upper = upper === null || child.box.y0 > upper.box.y0 ? child : upper;
+            }
+            else
+            {
+                lower = lower === null || child.box.y0 < lower.box.y0 ? child : lower;
+            }
+        }
+
+        if (upper === null || lower === null)
+        {
+            continue;
+        }
+
+        highest++;
+        verticals.push({ id: `v${highest}`, orientation: "vertical", box: { x0: end - 1, y0: upper.box.y0, x1: end + 1, y1: lower.box.y1 } });
+        upper.box.x0 = end - 1;
+        lower.box.x0 = end - 1;
+        squared += 2;
     }
 
     return squared;

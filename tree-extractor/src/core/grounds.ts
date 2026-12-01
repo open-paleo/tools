@@ -1050,3 +1050,431 @@ export function blankRenders(image: RgbaImage, maxChroma: number): GroundResult
 
     return { image: { width, height, data: blanked }, grounds: taken.length, boxes };
 }
+
+/**
+ * Finds a pixel of ink in a box.
+ *
+ * @param mask - Ink.
+ * @param box - The box.
+ * @returns The index of its first pixel of ink, or of its first pixel when it holds none.
+ */
+function findFirstInk(mask: Mask, box: Box): number
+{
+    for (let y = box.y0; y < box.y1; y++)
+    {
+        for (let x = box.x0; x < box.x1; x++)
+        {
+            if (mask.data[y * mask.width + x] === 1)
+            {
+                return y * mask.width + x;
+            }
+        }
+    }
+
+    return box.y0 * mask.width + box.x0;
+}
+
+/**
+ * Erases lettering far smaller than the figure's type: the character numbers a program
+ * prints over and under the marks on every branch, four or five pixels tall beside names of
+ * eighteen. At that size a number is a blot, and the blots are taken for short pieces of
+ * line by the hundred (Tschopp 2012, 353 verticals and 169 horizontals for a tree of
+ * fourteen tips).
+ *
+ * The pieces of ink no larger either way than three tenths of the type height are counted
+ * against those of the type's own size. Where there are two hundred of them or more, three
+ * to each letter-sized piece, they are painted out. A piece joined to a line is part of the
+ * line's own piece of ink and is not touched: a mark on a branch stays.
+ *
+ * @param image - Image.
+ * @param typeHeight - The height of the figure's type, in pixels.
+ * @param share - The largest such piece, as a share of the type height. Three tenths tells
+ *   whether a figure is so lettered; once it is known to be, half takes the taller digits.
+ * @returns The image without them, and how many there were.
+ */
+export function eraseTinyLettering(image: RgbaImage, typeHeight: number, share = 0.3): GroundResult
+{
+    const { width, height, data } = image;
+    const dark: Mask = { width, height, data: new Uint8Array(width * height) };
+
+    for (let index = 0; index < width * height; index++)
+    {
+        const offset = 4 * index;
+
+        dark.data[index] = 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < 128 ? 1 : 0;
+    }
+
+    const largest = Math.floor(share * typeHeight);
+    const tiny = new Array<Box>();
+    const beside = new Uint8Array(width * height);
+    let letters = 0;
+
+    if (largest < 3)
+    {
+        return { image, grounds: 0 };
+    }
+
+    for (const component of findConnectedComponents(dark).components)
+    {
+        const side = Math.max(component.box.x1 - component.box.x0, component.box.y1 - component.box.y0);
+
+        if (side <= largest && component.area >= 3)
+        {
+            tiny.push(component.box);
+        }
+        else if (side >= 0.7 * typeHeight && side <= 2 * typeHeight)
+        {
+            letters++;
+        }
+
+        // Beside a piece the size of a letter of the type, a small one is the dot of an i
+        // or a hyphen, and stays.
+        if (side >= 0.5 * typeHeight && side <= 2 * typeHeight)
+        {
+            const margin = Math.round(0.4 * typeHeight);
+
+            for (let y = Math.max(0, component.box.y0 - margin); y < Math.min(height, component.box.y1 + margin); y++)
+            {
+                beside.fill(1, y * width + Math.max(0, component.box.x0 - margin), y * width + Math.min(width, component.box.x1 + margin));
+            }
+        }
+    }
+
+    if (tiny.length < 200 || tiny.length < 3 * letters)
+    {
+        return { image, grounds: 0 };
+    }
+
+    // Thin lines of a gray scan come apart at the threshold of ink into bits as small. A
+    // bit that is part of a long piece of anything darker than the paper is line, and stays.
+    const faint: Mask = { width, height, data: new Uint8Array(width * height) };
+
+    for (let index = 0; index < width * height; index++)
+    {
+        const offset = 4 * index;
+
+        faint.data[index] = 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < 215 ? 1 : 0;
+    }
+
+    const pieces = findConnectedComponents(faint);
+    const erased = new Uint8ClampedArray(data);
+    let lettering = 0;
+
+    // Once the figure is known to be so lettered, the gray of a number that left no ink
+    // goes as well: a faint piece half a letter one way and no longer than a letter the other.
+    if (share > 0.3)
+    {
+        for (const piece of pieces.components)
+        {
+            const across = piece.box.x1 - piece.box.x0;
+            const down = piece.box.y1 - piece.box.y0;
+
+            if (Math.min(across, down) <= 0.5 * typeHeight && Math.max(across, down) <= typeHeight)
+            {
+                tiny.push(piece.box);
+            }
+        }
+    }
+
+    for (const box of tiny)
+    {
+        const label = pieces.labels[findFirstInk(dark, box)];
+        const piece = label > 0 ? pieces.components[label - 1].box : box;
+
+        if (Math.max(piece.x1 - piece.x0, piece.y1 - piece.y0) >= 3 * typeHeight)
+        {
+            continue;
+        }
+
+        if (beside[box.y0 * width + box.x0] === 1 || beside[(box.y1 - 1) * width + box.x1 - 1] === 1)
+        {
+            continue;
+        }
+
+        lettering++;
+
+        // Two pixels more each way: lettering this small is mostly gray around its ink.
+        for (let y = Math.max(0, box.y0 - 2); y < Math.min(height, box.y1 + 2); y++)
+        {
+            for (let x = Math.max(0, box.x0 - 2); x < Math.min(width, box.x1 + 2); x++)
+            {
+                // Only what is not part of a larger piece beside it.
+                if (dark.data[y * width + x] === 1 && (x < box.x0 || x >= box.x1 || y < box.y0 || y >= box.y1))
+                {
+                    continue;
+                }
+
+                erased[4 * (y * width + x)] = 255;
+                erased[4 * (y * width + x) + 1] = 255;
+                erased[4 * (y * width + x) + 2] = 255;
+            }
+        }
+    }
+
+    return { image: { width, height, data: erased }, grounds: lettering };
+}
+
+/**
+ * Fewest marks on the branches for a figure to be drawn with them.
+ */
+const fewestMarks = 30;
+
+/**
+ * Takes the marks off the lines of a tree: small circles, open or solid, set in rows along
+ * the branches for the characters that change on them. An open circle breaks its branch for
+ * its own breadth, and a row of them leaves the branch in pieces no longer than a line is
+ * thick (Tschopp 2012, about two hundred of them).
+ *
+ * The open marks are filled first. They are not looked for as closed holes: on a scan the
+ * outline of a circle a pixel thick is open in places. A pixel of ground is filled where
+ * the ink of the drawing's lines, of a piece many letters long, closes it in along its row
+ * and along its column both, within half the type height. Lettering is not ink of the
+ * lines, and is left. Each mark, then a solid dot, is taken off its line, and the line is
+ * drawn through where it stood.
+ *
+ * @param image - Image.
+ * @param typeHeight - The height of the figure's type, in pixels.
+ * @returns The image with the marks gone, and how many there were; the given image with
+ *   fewer than thirty.
+ */
+export function removeBranchMarks(image: RgbaImage, typeHeight: number): GroundResult
+{
+    const { width, height, data } = image;
+    const dark: Mask = { width, height, data: new Uint8Array(width * height) };
+
+    for (let index = 0; index < width * height; index++)
+    {
+        const offset = 4 * index;
+
+        // Anything darker than the paper: the outline of a mark a pixel thick is gray.
+        dark.data[index] = 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < 215 ? 1 : 0;
+    }
+
+    // The lines: the ink of pieces many letters long, a pixel's gap closed for the search.
+    const grown = dilate(dark, 1);
+    const pieces = findConnectedComponents(grown);
+    const longest = 8 * typeHeight;
+    const lines = new Uint8Array(width * height);
+
+    for (let index = 0; index < width * height; index++)
+    {
+        const label = pieces.labels[index];
+
+        if (dark.data[index] === 1 && label > 0)
+        {
+            const { box } = pieces.components[label - 1];
+
+            lines[index] = Math.max(box.x1 - box.x0, box.y1 - box.y0) >= longest ? 1 : 0;
+        }
+    }
+
+    const widest = Math.round(0.5 * typeHeight);
+    const solid = new Uint8Array(width * height);
+    const bridged = new Uint8Array(width * height);
+    let count = 0;
+
+    solid.set(lines);
+
+    // A pixel of ground is inside a mark where line ink closes it in along its row and
+    // along its column both. Between two marks on a branch it is closed in one way only.
+    for (const alongX of [true, false])
+    {
+        const rows = alongX ? height : width;
+        const length = alongX ? width : height;
+
+        for (let row = 0; row < rows; row++)
+        {
+            let last = -1;
+
+            for (let position = 0; position < length; position++)
+            {
+                const index = alongX ? row * width + position : position * width + row;
+
+                if (dark.data[index] === 0)
+                {
+                    continue;
+                }
+
+                if (lines[index] === 1 && last >= 0 && position - last - 1 >= 2 && position - last - 1 <= widest)
+                {
+                    for (let between = last + 1; between < position; between++)
+                    {
+                        const at = alongX ? row * width + between : between * width + row;
+
+                        if (alongX)
+                        {
+                            bridged[at] = 1;
+                        }
+                        else if (bridged[at] === 1)
+                        {
+                            solid[at] = 1;
+                            count++;
+                        }
+                    }
+                }
+
+                last = lines[index] === 1 ? position : -1;
+            }
+        }
+    }
+
+    if (count === 0)
+    {
+        return { image, grounds: 0 };
+    }
+
+    // Each mark is now a solid dot on its line, and is taken off it: the length of the run
+    // of ink through every pixel, along its row and along its column. A line is long one
+    // way and thin the other, on a curve thin both ways; a dot is neither long nor thin
+    // either way.
+    const across = new Uint16Array(width * height);
+    const down = new Uint16Array(width * height);
+
+    for (let y = 0; y < height; y++)
+    {
+        let start = -1;
+
+        for (let x = 0; x <= width; x++)
+        {
+            const on = x < width && solid[y * width + x] === 1;
+
+            if (on && start < 0)
+            {
+                start = x;
+            }
+            else if (!on && start >= 0)
+            {
+                across.fill(Math.min(65535, x - start), y * width + start, y * width + x);
+                start = -1;
+            }
+        }
+    }
+
+    for (let x = 0; x < width; x++)
+    {
+        let start = -1;
+
+        for (let y = 0; y <= height; y++)
+        {
+            const on = y < height && solid[y * width + x] === 1;
+
+            if (on && start < 0)
+            {
+                start = y;
+            }
+            else if (!on && start >= 0)
+            {
+                for (let row = start; row < y; row++)
+                {
+                    down[row * width + x] = Math.min(65535, y - start);
+                }
+
+                start = -1;
+            }
+        }
+    }
+
+    // How thick a line is: the commonest run the short way through the long runs.
+    const thicknesses = new Uint32Array(64);
+
+    for (let index = 0; index < width * height; index++)
+    {
+        if (across[index] >= 3 * typeHeight && down[index] < 64)
+        {
+            thicknesses[down[index]]++;
+        }
+        else if (down[index] >= 3 * typeHeight && across[index] < 64)
+        {
+            thicknesses[across[index]]++;
+        }
+    }
+
+    let thickness = 1;
+
+    for (let value = 1; value < 64; value++)
+    {
+        thickness = thicknesses[value] > thicknesses[thickness] ? value : thickness;
+    }
+
+    const least = thickness + 3;
+    const redrawn = new Uint8ClampedArray(data);
+    const dots: Mask = { width, height, data: new Uint8Array(width * height) };
+
+    function paint(index: number, value: number): void
+    {
+        redrawn[4 * index] = value;
+        redrawn[4 * index + 1] = value;
+        redrawn[4 * index + 2] = value;
+    }
+
+    for (let index = 0; index < width * height; index++)
+    {
+        if (solid[index] === 0)
+        {
+            continue;
+        }
+
+        const dot = across[index] >= least && across[index] <= typeHeight && down[index] >= least && down[index] <= typeHeight;
+        // The line's own rows or columns where they pass through a dot: long one way, and
+        // as broad as the dot the other. The middle of the short run is kept.
+        const level = across[index] > typeHeight && down[index] >= least && down[index] <= typeHeight;
+        const upright = down[index] > typeHeight && across[index] >= least && across[index] <= typeHeight;
+
+        if (dot)
+        {
+            paint(index, 255);
+            dots.data[index] = 1;
+        }
+        else if (level || upright)
+        {
+            const step = level ? width : 1;
+            const run = level ? down[index] : across[index];
+            let start = index;
+            let offset = 0;
+
+            while (offset < run && start - step >= 0 && solid[start - step] === 1)
+            {
+                start -= step;
+                offset++;
+            }
+
+            const first = Math.floor((run - thickness) / 2);
+
+            paint(index, offset >= first && offset < first + thickness ? 0 : 255);
+        }
+        else if (dark.data[index] === 0)
+        {
+            paint(index, 0);
+        }
+    }
+
+    // The marks: what was taken off, in pieces half a mark each, one over the line and
+    // one under it. A few such pieces are found on any drawing, where a line thickens or a
+    // node has a dot; the marks of a figure drawn with them are all of one size, and six
+    // in ten of the pieces must be as broad as the commonest, to a pixel.
+    const breadths = new Uint32Array(Math.ceil(typeHeight) + 2);
+    let halves = 0;
+
+    for (const component of findConnectedComponents(dots).components)
+    {
+        const across = component.box.x1 - component.box.x0;
+        const down = component.box.y1 - component.box.y0;
+
+        if (Math.max(across, down) >= least && Math.min(across, down) >= 3 && Math.max(across, down) <= typeHeight)
+        {
+            breadths[Math.max(across, down)]++;
+            halves++;
+        }
+    }
+
+    let alike = 0;
+
+    for (let breadth = 1; breadth + 1 < breadths.length; breadth++)
+    {
+        alike = Math.max(alike, breadths[breadth - 1] + breadths[breadth] + breadths[breadth + 1]);
+    }
+
+    const marks = 10 * alike >= 6 * halves ? Math.floor(halves / 2) : 0;
+
+    return marks < fewestMarks ? { image, grounds: 0 } : { image: { width, height, data: redrawn }, grounds: marks };
+}
