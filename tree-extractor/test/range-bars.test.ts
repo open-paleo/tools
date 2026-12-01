@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../src/core/types.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
-import { carryTipsThroughBars, recoverStubTips } from "../src/core/range-bars.ts";
+import { carryTipsThroughBars, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
 const slate = [76, 92, 118];
@@ -299,4 +299,61 @@ test("recoverStubTips: a label between two branches of a node is no tip", () =>
 
     assert.equal(issues.length, 0);
     assert.equal(document.tips.length, 2);
+});
+
+test("recoverSisterStubTips: the second tip of a node too short to trace is made beside the first", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    // The parent's line and a branch to a short node with two stubs, a name after each.
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 20, 89, 100, 92, black);
+    fill(image, 98, 78, 101, 104, black);
+    fill(image, 100, 78, 116, 81, black);
+    fill(image, 100, 101, 116, 104, black);
+    drawLettering(image, 130, 230, 80);
+    drawLettering(image, 130, 250, 102);
+
+    const document = createDocument(
+        [createTip("t1", 100, 80, "l1")],
+        [
+            { id: "l1", box: { x0: 130, y0: 74, x1: 230, y1: 86 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 130, y0: 96, x1: 250, y1: 108 }, glyphCount: 14, role: "unassigned", ocr: null },
+        ],
+    );
+    const issues = recoverSisterStubTips(document, image);
+
+    assert.equal(issues.length, 1);
+    assert.equal(document.tips.length, 2);
+    assert.equal(document.nodes.length, 2);
+
+    const node = document.nodes[1];
+
+    assert.equal(node.parent, "n1");
+    assert.deepEqual(node.children, ["t1", document.tips[1].id]);
+    assert.deepEqual(document.nodes[0].children, [node.id]);
+    assert.equal(document.textLines[1].role, "tip");
+});
+
+test("recoverSisterStubTips: a name under a tip's with no upright between them is left", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    // One branch with its name, and a second name printed under it: a note, or a label.
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 20, 79, 116, 82, black);
+    drawLettering(image, 130, 230, 80);
+    drawLettering(image, 130, 250, 102);
+
+    const document = createDocument(
+        [createTip("t1", 116, 80, "l1")],
+        [
+            { id: "l1", box: { x0: 130, y0: 74, x1: 230, y1: 86 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 130, y0: 96, x1: 250, y1: 108 }, glyphCount: 14, role: "unassigned", ocr: null },
+        ],
+    );
+    const issues = recoverSisterStubTips(document, image);
+
+    assert.equal(issues.length, 0);
+    assert.equal(document.tips.length, 1);
 });

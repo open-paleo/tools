@@ -489,3 +489,156 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
 
     return [{ severity: "info", code: "stub-tips-recovered", message: `${made} tip(s) added for a name beside a node's upright with only the mark of its range between`, subject: null }];
 }
+
+/**
+ * Gives a tip to a name that stands under or over a named tip's name, where a short
+ * upright joins the two rows' heights and a stub leaves it toward the name: the second tip
+ * of a node too short to be traced, whose first tip was found at the corner before it
+ * (Poole 2022z, Zalmoxes shqiperorum under Zalmoxes robustus, Iyuku under Dysalotosaurus,
+ * each pair on a node twenty pixels tall with a support value printed beside it).
+ *
+ * The name's row has no tip and is the next row to a tip's, one to two and a half glyphs
+ * off. Within three glyphs right of that tip's end an upright of ink runs unbroken from the
+ * one row's middle to the other's, and from it ink runs on toward the name for half a
+ * glyph or more. The two tips then share a new node on that upright.
+ *
+ * @param document - Extraction document, after labels were assigned; changed in place.
+ * @param image - The figure in the document's frame.
+ * @returns A note when tips were made.
+ */
+export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaImage): Array<QcIssue>
+{
+    const { width, height, data } = image;
+    const glyph = document.glyphHeight;
+    const thickness = Math.max(1, Math.round(document.profile.lineThickness));
+    let made = 0;
+
+    function isInk(x: number, y: number): boolean
+    {
+        const offset = 4 * (y * width + x);
+
+        return x >= 0 && y >= 0 && x < width && y < height && 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < stubDarkest;
+    }
+
+    // Where the stub that leaves a column at a height ends, or -1 when it is under half a
+    // glyph long.
+    // A stub is drawn at its branch's height, which is the middle of the name's row to
+    // within a few pixels.
+    function findStubEnd(column: number, y: number): number
+    {
+        let end = column;
+
+        while (end < width && (isInk(end, y) || isInk(end, y - 1) || isInk(end, y + 1) || isInk(end, y - 2) || isInk(end, y + 2) || isInk(end, y - 3) || isInk(end, y + 3)))
+        {
+            end++;
+        }
+
+        return end - column >= 0.5 * glyph ? end : -1;
+    }
+
+    for (const row of document.textLines)
+    {
+        if (row.role !== "unassigned" || row.glyphCount < 4 || row.frame !== undefined)
+        {
+            continue;
+        }
+
+        const middle = Math.round((row.box.y0 + row.box.y1) / 2);
+        let sister: Tip | null = null;
+        let column = -1;
+        let stubEnd = -1;
+        let sisterMiddle = 0;
+
+        for (const tip of document.tips)
+        {
+            let own: TextLine | null = null;
+
+            for (const line of document.textLines)
+            {
+                own = line.id === tip.textLine ? line : own;
+            }
+
+            if (own === null || tip.parent === null || own.frame !== undefined)
+            {
+                continue;
+            }
+
+            const other = Math.round((own.box.y0 + own.box.y1) / 2);
+            const apart = Math.abs(other - middle);
+
+            // The next row, and a name: one that runs well past the tip, whatever stands
+            // at its start.
+            if (apart < 0.8 * glyph || apart > 2.5 * glyph || row.box.x1 < tip.x + 4 * glyph || row.box.x0 > tip.x + 4 * glyph)
+            {
+                continue;
+            }
+
+            for (let x = Math.round(tip.x) - thickness - 2; x <= tip.x + 3 * glyph && column < 0; x++)
+            {
+                let whole = true;
+
+                for (let y = Math.min(other, middle) + 3; y <= Math.max(other, middle) - 3 && whole; y++)
+                {
+                    whole = isInk(x, y);
+                }
+
+                const end = whole ? findStubEnd(x, middle) : -1;
+
+                if (end >= 0 && findStubEnd(x, other) >= 0)
+                {
+                    column = x;
+                    stubEnd = end;
+                    sister = tip;
+                    sisterMiddle = other;
+                }
+            }
+        }
+
+        if (sister === null)
+        {
+            continue;
+        }
+
+        let parent: TreeNode | null = null;
+
+        for (const node of document.nodes)
+        {
+            parent = node.id === sister.parent ? node : parent;
+        }
+
+        if (parent === null)
+        {
+            continue;
+        }
+
+        const tip: Tip = { id: createId(document, "t"), x: stubEnd, y: middle, parent: null, textLine: row.id, label: null, match: null, source: "traced", age: null };
+        const node: TreeNode = {
+            id: createId(document, "n"),
+            x: column,
+            y0: Math.min(sisterMiddle, middle),
+            y1: Math.max(sisterMiddle, middle),
+            attachY: (sisterMiddle + middle) / 2,
+            parent: parent.id,
+            children: sisterMiddle < middle ? [sister.id, tip.id] : [tip.id, sister.id],
+            textLine: null,
+            label: null,
+            source: "traced",
+            age: null,
+        };
+
+        tip.parent = node.id;
+        parent.children[parent.children.indexOf(sister.id)] = node.id;
+        sister.parent = node.id;
+        document.tips.push(tip);
+        document.nodes.push(node);
+        row.role = "tip";
+        made++;
+    }
+
+    if (made === 0)
+    {
+        return [];
+    }
+
+    return [{ severity: "info", code: "sister-stub-tips-recovered", message: `${made} tip(s) added for a name under or over a named tip's, on a node too short to trace`, subject: null }];
+}

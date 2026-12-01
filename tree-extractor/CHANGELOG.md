@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The second tip of a node too short to trace is read (`sister-stub-tips-recovered` in the
+  QC list): a name with no tip under or over a named tip's name, where a short upright
+  joins the two rows' heights and a stub leaves it toward each name.
 - A tip is no longer dropped as the end of a time axis where it ends on the column most
   tips end on and has a row of its own: a long branch crossed by several others was
   taken for an axis, and the two tips of the node at its end were dropped.
