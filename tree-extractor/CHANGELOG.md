@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A tree whose root line is the frame of the figure is read (`edge-root-read` in the QC
+  list): where the tree's stem and one other branch both leave a line of ink on the
+  image's left edge, that stretch of the line is the root.
+- A branch that runs through a line of another piece of the drawing, the frame of a chart
+  beside the tree, keeps the tip at its end, where the tip has a name beside it.
 ## 0.21.0 (2026-11-30)
 
 - The second tip of a node too short to trace is read (`sister-stub-tips-recovered` in the
