@@ -2966,9 +2966,11 @@ export function dropCrossedRules(verticals: Array<Segment>, horizontals: Array<S
  * @param shortest - Greatest distance from the vertical at which a bar may start.
  * @param thickness - Line thickness in pixels.
  * @param nextId - First identifier number to use.
+ * @param rows - Rows of text, for telling a tip's bar by the name after it.
+ * @param reach - How far past a bar's end its name may begin.
  * @returns The branches as horizontal segments.
  */
-export function findBarBranches(bars: Array<Box>, verticals: Array<Segment>, horizontals: Array<Segment>, shortest: number, thickness: number, nextId: number): Array<Segment>
+export function findBarBranches(bars: Array<Box>, verticals: Array<Segment>, horizontals: Array<Segment>, shortest: number, thickness: number, nextId: number, rows: Array<Box> = [], reach = 0): Array<Segment>
 {
     const found = new Array<Segment>();
     const half = Math.max(1, Math.round(thickness / 2));
@@ -3021,16 +3023,30 @@ export function findBarBranches(bars: Array<Box>, verticals: Array<Segment>, hor
         }
 
         let node: Box | null = null;
+        let named = false;
+
+        // Whether a name runs on past the bar's far end, at its height: a row that begins
+        // no later than a little after the bar and goes on well beyond it. The rough row
+        // may have taken the bar in with the letters.
+        for (const row of rows)
+        {
+            named = named || (row.x0 <= bar.x1 + reach && row.x1 >= bar.x1 + 2 * reach && row.y0 < bar.y1 && row.y1 > bar.y0);
+        }
 
         for (const vertical of verticals)
         {
             const { box } = vertical;
 
             // Not the edge of a box or a symbol, which is thinner than the figure's lines.
+            // Or the vertical is broad, several node lines a few pixels apart taken as one
+            // until they are told apart, and the bar begins at its left edge and lies
+            // over one of its ends, with a name after it (Novas 2012, Piatnitzkysaurus on
+            // the top of the first line of a ladder of five). Without a name it made
+            // stray tips on two figures.
             // The vertical may stand in the bar's own first columns: a bar that begins at
             // the node's line is one piece of ink with it, and begins where it does (Herne
             // 2019, Dryosauridae and Styracosterna, each a bar from its node to its name).
-            if (box.x1 - box.x0 >= Math.max(2, thickness / 2) && box.x1 >= bar.x0 - shortest && box.x1 <= bar.x0 + thickness + 2 && box.x0 <= bar.x0 + 2 && box.y0 <= middle && box.y1 > middle && (node === null || box.x1 > node.x1))
+            if (box.x1 - box.x0 >= Math.max(2, thickness / 2) && box.x1 >= bar.x0 - shortest && (box.x1 <= bar.x0 + thickness + 2 || (named && box.x1 - box.x0 > 2 * thickness + 2 && box.x0 >= bar.x0 - thickness - 2 && (bar.y0 <= box.y0 || bar.y1 >= box.y1))) && box.x0 <= bar.x0 + 2 && box.y0 <= middle && box.y1 > middle && (node === null || box.x1 > node.x1))
             {
                 node = box;
             }

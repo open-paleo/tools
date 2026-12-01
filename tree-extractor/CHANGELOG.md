@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A branch drawn as a solid bar is read where it leaves the end of the first of several
+  node lines a few pixels apart, held as one broad vertical at that stage, and a name
+  follows the bar.
 - A name printed light on a dark label is read (`dark-labels-turned` in the QC list): a
   solid dark box a few letters tall with its lettering left white is turned dark on light
   before the text is found.

@@ -42,3 +42,21 @@ test("findBarBranches: a line well inside a bar is not its node's line", () =>
 
     assert.equal(found.length, 0);
 });
+
+test("findBarBranches: a bar over the end of a broad vertical is a branch where a name follows it", () =>
+{
+    // Several node lines a few pixels apart, held as one vertical thirty pixels broad,
+    // with a bar leaving its top; then the same with no name after the bar.
+    const bar = { x0: 104, y0: 20, x1: 300, y1: 38 };
+    const broad = createVertical(100, 130, 28, 400);
+    const name = { x0: 306, y0: 22, x1: 520, y1: 36 };
+
+    assert.equal(findBarBranches([bar], [broad], [], 10, 4, 1, [name], 28).length, 1);
+    assert.equal(findBarBranches([bar], [broad], [], 10, 4, 1, [], 28).length, 0);
+
+    // And a named bar across the middle of the broad vertical is something drawn on it.
+    const across = { x0: 104, y0: 200, x1: 300, y1: 218 };
+    const other = { x0: 306, y0: 202, x1: 520, y1: 216 };
+
+    assert.equal(findBarBranches([across], [broad], [], 10, 4, 1, [other], 28).length, 0);
+});

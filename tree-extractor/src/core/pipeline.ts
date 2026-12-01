@@ -3221,7 +3221,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
             }
         }
 
-        for (const branch of findBarBranches(solidBars, verticals, horizontals, minHorizontalRun, thickness, highest + 1))
+        for (const branch of findBarBranches(solidBars, verticals, horizontals, minHorizontalRun, thickness, highest + 1, textRows, 2 * glyphHeight))
         {
             horizontals.push(branch);
         }
