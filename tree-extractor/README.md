@@ -20,9 +20,10 @@ synthetic ones. Fourteen of the published figures come out identical, tips, name
 them a 75-tip staircase consensus with clade arrows, a 74-tip and a 68-tip strict consensus, a
 60-tip stegosaur consensus and a 28-tip centrosaurine time tree. Of the rest, most name nearly
 every tip and recover most splits: a 69-tip sauropodomorph time tree names 66 with all 47
-scored splits, a 52-tip paravian time tree names 50 with 46 of 47, a 30-tip centrosaurine tree
-with node discs, range ovals and silhouettes names 29 with all 19. The weakest is a 15-tip
-slanted cladogram from a low-resolution 1990s scan, whose labels are too small to read. Twelve
+scored splits, a 52-tip paravian time tree names 51 with 46 of 47, a 30-tip centrosaurine tree
+with node discs, range ovals and silhouettes names all 30 with all 19. The weakest is a 15-tip
+time tree that names 12 with 8 of 9 scored splits; a 15-tip slanted cladogram from a
+low-resolution 1990s scan names 14. Twelve
 of the fifteen synthetic figures are identical. Nineteen of the published figures are openly
 licensed and ship with the benchmark; `bench/README.md` says how to supply the rest. The
 figures that must stay identical are listed in `bench/expectations.json` and checked on every
@@ -42,7 +43,7 @@ diagrams drawn on a slant with no rectangular branches, a cladogram drawn as a V
 root, and a tree whose names stand beside pictures and not at its branch ends. Eight more
 were picked for a feature, four for marks for character changes drawn on the branches and
 four for pie charts set on the nodes, and count in no estimate. Over all 303 figures with
-gold trees the pipeline now names 9,545 of 9,960 tips, and 126 figures come out identical.
+gold trees the pipeline now names 9,607 of 9,960 tips, and 134 figures come out identical.
 Five of the cases are read with a person's help, as the tool is meant to be used on such
 figures: two with areas beside the tree left out, three with their colored ground lifted.
 

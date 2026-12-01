@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.22.0 (2026-12-01)
+
 - A figure drawn in hairlines too pale to count as ink, an old print scanned, is read:
   when a reading finds no tree at all the figure is read again with ink taken up to
   luminance 230, and that reading is kept when it places its tips (`pale-ink-read` in the
