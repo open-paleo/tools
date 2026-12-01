@@ -32,7 +32,7 @@ import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
 import { carryTipsThroughBars, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
 import { splitLadderNodes } from "./ladders.ts";
-import { pairLevelNames } from "./level-names.ts";
+import { pairLevelNames, pairStackedNames } from "./level-names.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
 import { blankPictures, blankRenders, clearDarkGrounds, flattenFlatGrounds, flattenGrayBands, invertDarkLabels, liftColoredGround } from "./grounds.ts";
 import { straightenForks } from "./forks.ts";
@@ -3705,7 +3705,10 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
         document.qc.push(...recoverStubTips(document, image));
         document.qc.push(...recoverSisterStubTips(document, image));
         document.qc.push(...splitLadderNodes(document, image));
-        document.qc.push(...pairLevelNames(document, textInk, lineArtMask));
+        const leveled = pairLevelNames(document, textInk, lineArtMask);
+
+        document.qc.push(...leveled);
+        document.qc.push(...(leveled.length === 0 ? pairStackedNames(document, textInk, lineArtMask) : []));
     }
 
     if (chooseRoot(document))

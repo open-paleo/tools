@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { ExtractionDocument, Mask, Tip, TreeNode } from "../src/core/types.ts";
+import type { ExtractionDocument, GrayImage, Mask, Tip, TreeNode } from "../src/core/types.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
-import { pairLevelNames } from "../src/core/level-names.ts";
+import { composeStackedName, pairLevelNames, pairStackedNames } from "../src/core/level-names.ts";
 
 /**
  * An empty mask.
@@ -115,4 +115,72 @@ test("pairLevelNames: a figure that was not turned is left as it is", () =>
 
     assert.equal(pairLevelNames(document, ink, createMask(500, 480)).length, 0);
     assert.equal(document.textLines.length, 0);
+});
+
+test("pairStackedNames: letters stacked over the tips of a turned figure are paired as names", () =>
+{
+    const ink = createMask(500, 480);
+
+    // Turned clockwise, a letter stacked over a tip lies right of it: six letters to each
+    // name, each 8 wide across the stack and 10 along it, 10 apart, the nearest 6 from the tip.
+    for (const y of [80, 240, 400])
+    {
+        for (let letter = 0; letter < 6; letter++)
+        {
+            const x = 206 + 20 * letter;
+
+            for (let row = y - 4; row < y + 4; row++)
+            {
+                ink.data.fill(1, row * ink.width + x, row * ink.width + x + 10);
+            }
+        }
+    }
+
+    const document = createDocument(1);
+    const issues = pairStackedNames(document, ink, createMask(500, 480));
+
+    assert.equal(issues.length, 1);
+
+    for (const tip of document.tips)
+    {
+        const line = document.textLines.find((row) => row.id === tip.textLine);
+
+        assert.equal(line?.stack?.length, 6);
+        assert.notEqual(line?.frame, undefined);
+    }
+});
+
+test("composeStackedName: letters are set side by side on one line", () =>
+{
+    const source: GrayImage = { width: 40, height: 120, data: new Uint8ClampedArray(40 * 120).fill(255) };
+    const letters = [{ x0: 10, y0: 10, x1: 20, y1: 22 }, { x0: 10, y0: 30, x1: 20, y1: 38 }, { x0: 10, y0: 46, x1: 20, y1: 54 }, { x0: 10, y0: 62, x1: 20, y1: 70 }];
+
+    for (const letter of letters)
+    {
+        for (let y = letter.y0; y < letter.y1; y++)
+        {
+            source.data.fill(0, y * source.width + letter.x0, y * source.width + letter.x1);
+        }
+    }
+
+    const line = composeStackedName(source, letters, 2);
+
+    // Wider than the four letters enlarged, and one line tall: under three letters' height.
+    assert.ok(line.width >= 4 * 20, `width ${line.width}`);
+    assert.ok(line.height < 3 * 24 + 40, `height ${line.height}`);
+
+    // Four runs of ink along the baseline's row above it.
+    let runs = 0;
+    let inked = false;
+    const row = Math.floor(line.height / 2) - 4;
+
+    for (let x = 0; x < line.width; x++)
+    {
+        const dark = line.data[row * line.width + x] < 128;
+
+        runs += dark && !inked ? 1 : 0;
+        inked = dark;
+    }
+
+    assert.equal(runs, 4);
 });

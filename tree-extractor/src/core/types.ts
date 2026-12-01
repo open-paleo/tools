@@ -155,6 +155,13 @@ export type TextLine = {
      * first, in the row's frame. Absent for a row of one line.
      */
     lines?: Array<Box>;
+
+    /**
+     * For a name written with its letters stacked one under another: the box of each
+     * letter, first letter first, in the row's frame. Such a name is read from the letters
+     * set side by side. Absent otherwise.
+     */
+    stack?: Array<Box>;
 };
 
 /**

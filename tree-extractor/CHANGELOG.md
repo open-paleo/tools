@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Names written over the tips of an upward tree in stacked letters, each letter upright and
+  one under another, are read (`stacked-names-paired` in the QC list): the letters are
+  found as a column in a frame turned back and set side by side for the reader.
+  `TextLine.stack` holds the letters' boxes.
 - Names printed level over the tips of a tree drawn upward are read (`level-names-paired`
   in the QC list): after the figure is turned they stand on their side at the branch
   ends, and are found again in a frame turned back. A name in several lines is read line

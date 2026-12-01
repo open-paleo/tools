@@ -7,6 +7,7 @@ import type { ExtractionDocument, GrayImage, NameMatch, OcrEngine, OcrResult, Pr
 import { compareNumbers, computeMedian, cropAndScale } from "./raster.ts";
 import { createId, sortChildren } from "./edit.ts";
 import { mapPointToFrame } from "./geometry.ts";
+import { composeStackedName } from "./level-names.ts";
 import { rotateGrayToFrame } from "./slant.ts";
 import { matchKnownName, matchName, normalizeName, statusTokens } from "./matching.ts";
 
@@ -1579,6 +1580,12 @@ export async function readLabels(
             // is read as it is.
             const condensing = line.frame === undefined ? document.profile.font.condensing : 1;
             line.ocr = await ocr.recognize(cropAndScale(chooseSource(line), line.box, 3, scale, scale * condensing), "text");
+
+            // A name written in stacked letters is read from its letters set side by side.
+            if (line.stack !== undefined)
+            {
+                line.ocr = await ocr.recognize(composeStackedName(chooseSource(line), line.stack, scale), "text");
+            }
 
             // A name set in several lines is read line by line and joined: the reader takes
             // one line at a time.
