@@ -31,6 +31,7 @@ import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
 import { carryTipsThroughBars, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
+import { splitLadderNodes } from "./ladders.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
 import { blankPictures, clearDarkGrounds, flattenFlatGrounds, flattenGrayBands, liftColoredGround } from "./grounds.ts";
 import { straightenForks } from "./forks.ts";
@@ -3666,6 +3667,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     {
         document.qc.push(...recoverStubTips(document, image));
         document.qc.push(...recoverSisterStubTips(document, image));
+        document.qc.push(...splitLadderNodes(document, image));
     }
 
     if (chooseRoot(document))

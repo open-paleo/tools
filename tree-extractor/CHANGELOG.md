@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A node of three branches or more is taken apart where a second upright a few pixels
+  right of its own holds some of them (`ladder-nodes-split` in the QC list): on a ladder
+  of nodes drawn close together a pair came out as part of a polytomy.
 - A tree whose root line is the frame of the figure is read (`edge-root-read` in the QC
   list): where the tree's stem and one other branch both leave a line of ink on the
   image's left edge, that stretch of the line is the root.
