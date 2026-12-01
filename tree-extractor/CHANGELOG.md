@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A name printed light on a dark label is read (`dark-labels-turned` in the QC list): a
+  solid dark box a few letters tall with its lettering left white is turned dark on light
+  before the text is found.
 - A label that is a name of the paper's list with a note in brackets after it is matched
   to that name.
 - `duplicate-name` is reported only for two tips of one tree: a figure of two trees over

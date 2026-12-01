@@ -33,7 +33,7 @@ import { resolveNodeBoxes } from "./node-boxes.ts";
 import { carryTipsThroughBars, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
 import { splitLadderNodes } from "./ladders.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
-import { blankPictures, clearDarkGrounds, flattenFlatGrounds, flattenGrayBands, liftColoredGround } from "./grounds.ts";
+import { blankPictures, clearDarkGrounds, flattenFlatGrounds, flattenGrayBands, invertDarkLabels, liftColoredGround } from "./grounds.ts";
 import { straightenForks } from "./forks.ts";
 import { resolveStaircases } from "./staircase.ts";
 import { normalizeName, scoreName } from "./matching.ts";
@@ -2607,7 +2607,10 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // So does a ground as dark as ink, which would be one solid block of it.
     const cleared = clearDarkGrounds(undotted.image, parameters.maxChroma, parameters.lineThreshold, parameters.inkThreshold, parameters.coloredThreshold, parameters.coloredMinChroma);
     recordStep("dark grounds");
-    const sourceImage = cleared.image;
+    // And a name printed light on a dark label is turned dark on light.
+    const relabeled = invertDarkLabels(cleared.image);
+    recordStep("dark labels");
+    const sourceImage = relabeled.image;
     const sourceRegion = options.region === undefined || options.region === null ? null : clampBox(options.region, sourceImage.width, sourceImage.height);
 
     if (sourceRegion !== null && (sourceRegion.x1 - sourceRegion.x0 < 1 || sourceRegion.y1 - sourceRegion.y0 < 1))
@@ -2723,6 +2726,11 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     if (dashed.lines > 0)
     {
         orientationIssues.push({ severity: "info", code: "dashed-lines-joined", message: `${dashed.lines} dashed line(s) were read as solid branches`, subject: null });
+    }
+
+    if (relabeled.grounds > 0)
+    {
+        orientationIssues.unshift({ severity: "info", code: "dark-labels-turned", message: `${relabeled.grounds} name(s) printed light on a dark label were read in negative`, subject: null });
     }
 
     if (cleared.grounds > 0)

@@ -791,3 +791,125 @@ export function liftColoredGround(image: RgbaImage): GroundResult
 
     return changed === 0 ? { image, grounds: 0 } : { image: { width, height, data: lifted }, grounds: 1 };
 }
+
+/**
+ * Turns over the colors of a name printed light on a dark label: a solid dark box a few
+ * letters tall with its lettering left white in it. The box is ink from edge to edge and the
+ * letters are holes, so no row of text is found (Vila 2022, the taxon the paper describes,
+ * set in white on black where the other twenty names are black on white).
+ *
+ * The box is one piece of dark ink, twelve pixels tall or more and no taller than six
+ * hundredths of the image's shorter side, two and a half times as long as tall or more and
+ * under half the image's width, dark along all four edges, and between 55 and 95 percent
+ * dark within. What is not dark in it is light, in three pieces or more that touch no edge:
+ * a range bar is dark all through, a silhouette has no straight edges, and a node's box
+ * holds a letter or two.
+ *
+ * @param image - Image.
+ * @returns The image with such labels dark on white, and how many there were.
+ */
+export function invertDarkLabels(image: RgbaImage): GroundResult
+{
+    const { width, height, data } = image;
+    const dark: Mask = { width, height, data: new Uint8Array(width * height) };
+    const gray = convertToGray(image);
+
+    for (let index = 0; index < width * height; index++)
+    {
+        const offset = 4 * index;
+        const chroma = Math.max(data[offset], data[offset + 1], data[offset + 2]) - Math.min(data[offset], data[offset + 1], data[offset + 2]);
+
+        dark.data[index] = gray.data[index] < 70 && chroma <= 60 ? 1 : 0;
+    }
+
+    const tallest = Math.round(0.06 * Math.min(width, height));
+    const boxes = new Array<Box>();
+
+    // Share of a row or a column of a box that is dark.
+    function measureEdge(box: Box, alongX: boolean, at: number): number
+    {
+        let inked = 0;
+        const length = alongX ? box.x1 - box.x0 : box.y1 - box.y0;
+
+        for (let step = 0; step < length; step++)
+        {
+            inked += dark.data[alongX ? at * width + box.x0 + step : (box.y0 + step) * width + at];
+        }
+
+        return inked / length;
+    }
+
+    for (const component of findConnectedComponents(dark).components)
+    {
+        const { box, area } = component;
+        const wide = box.x1 - box.x0;
+        const tall = box.y1 - box.y0;
+
+        if (tall < 12 || tall > tallest || wide < 2.5 * tall || 2 * wide > width || area < 0.55 * wide * tall || area > 0.95 * wide * tall)
+        {
+            continue;
+        }
+
+        if (measureEdge(box, true, box.y0 + 1) < 0.9 || measureEdge(box, true, box.y1 - 2) < 0.9 || measureEdge(box, false, box.x0 + 1) < 0.9 || measureEdge(box, false, box.x1 - 2) < 0.9)
+        {
+            continue;
+        }
+
+        // What is not dark inside: light, and in pieces that touch no edge of the box.
+        const inside: Mask = { width: wide, height: tall, data: new Uint8Array(wide * tall) };
+        let open = 0;
+        let light = 0;
+
+        for (let y = 0; y < tall; y++)
+        {
+            for (let x = 0; x < wide; x++)
+            {
+                const index = (box.y0 + y) * width + box.x0 + x;
+
+                if (dark.data[index] === 0)
+                {
+                    inside.data[y * wide + x] = 1;
+                    open++;
+                    light += gray.data[index] >= 150 ? 1 : 0;
+                }
+            }
+        }
+
+        let letters = 0;
+
+        for (const hole of findConnectedComponents(inside).components)
+        {
+            letters += hole.box.x0 > 0 && hole.box.y0 > 0 && hole.box.x1 < wide && hole.box.y1 < tall && hole.area >= 6 ? 1 : 0;
+        }
+
+        if (letters >= 3 && 10 * light >= 7 * open)
+        {
+            boxes.push(box);
+        }
+    }
+
+    if (boxes.length === 0)
+    {
+        return { image, grounds: 0 };
+    }
+
+    const turned = new Uint8ClampedArray(data);
+
+    for (const box of boxes)
+    {
+        for (let y = box.y0; y < box.y1; y++)
+        {
+            for (let x = box.x0; x < box.x1; x++)
+            {
+                const offset = 4 * (y * width + x);
+                const value = 255 - gray.data[y * width + x];
+
+                turned[offset] = value;
+                turned[offset + 1] = value;
+                turned[offset + 2] = value;
+            }
+        }
+    }
+
+    return { image: { width, height, data: turned }, grounds: boxes.length, boxes };
+}
