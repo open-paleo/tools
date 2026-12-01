@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Slanted tip labels that stand several letters apart are all found: the rows in the
+  slanted frame are taken for far apart, one to a tip. They had been taken for one row in
+  pieces, the letter height raised, and the lower names lost.
 - Names written over the tips of an upward tree in stacked letters, each letter upright and
   one under another, are read (`stacked-names-paired` in the QC list): the letters are
   found as a column in a frame turned back and set side by side for the reader.

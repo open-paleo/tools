@@ -989,6 +989,16 @@ export function detectTextLines(ink: Mask, options: TextLineOptions): TextDetect
     let glyphHeight = heights.length === 0 ? 12 : heights[Math.floor(heights.length * 0.7)];
     let selected = selectGlyphs(components, plausible, glyphHeight);
     let lines = clusterIntoLines(selected.glyphs, selected.uprights, glyphHeight, ink, findLostLettering(ink, components, labels, glyphHeight));
+    // TODO: this floor has been the cause of three faults, each mended at the caller and not
+    // here. Rows that simply stand far apart, one name to a tip, look like one row broken
+    // in pieces; the letter height is raised to 0.45 of their spacing and the names are
+    // then no rows. Callers that know their rows stand apart now say so with
+    // `rowsFarApart`: prepareMasks, where the printed type height is a quarter of what
+    // the pass found (Prieto-Marquez 2011, 22 pixels read as 105); detectSlantedLabels (Ji
+    // 1998, 18 read as 50); and pairLevelNames gets by only because its rows are close.
+    // Any other caller is still exposed. At a fourth case, look at the rule itself: the
+    // floor could be refused wherever the rows it would mend are whole words by their
+    // own measure, instead of being switched off from outside.
     const pitch = estimateRowPitch(lines, glyphHeight);
     const floor = pitch === null ? 0 : Math.round(0.45 * pitch);
     let fragmented = floor > glyphHeight + 1 && options.rowsFarApart !== true;

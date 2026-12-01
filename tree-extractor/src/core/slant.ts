@@ -391,7 +391,11 @@ export function detectSlantedLabels(textInk: Mask, lineArtMask: Mask, tips: Arra
     const overrun = Math.round(15 * glyphHeight * Math.abs(Math.sin(measure.angle)));
     const zone = findLabelZone(tips, textInk.width, textInk.height, glyphHeight, overrun) as Box;
     const frame = createRotatedFrame(zone, measure.angle);
-    const detection = detectTextLines(rotateMaskToFrame(textInk, zone, frame), { lineArtMask: rotateMaskToFrame(lineArtMask, zone, frame), minY: 0 });
+    // The rows are taken for far apart: there is one to a tip, and where the tips stand
+    // several letters apart the text pass took them for one row broken in pieces and
+    // raised its letter height to mend it, to 50 pixels for letters of 18; the three
+    // lowest names were then no rows at all (Ji 1998).
+    const detection = detectTextLines(rotateMaskToFrame(textInk, zone, frame), { lineArtMask: rotateMaskToFrame(lineArtMask, zone, frame), minY: 0, rowsFarApart: true });
 
     for (const line of detection.lines)
     {
