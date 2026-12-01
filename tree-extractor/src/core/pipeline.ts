@@ -1604,8 +1604,28 @@ function runQualityChecks(document: ExtractionDocument): void
             });
         }
 
+        // Within one tree: a figure of two trees over the same taxa has every name twice,
+        // once in each, and each tree is read on its own (Arbour 2014, Isasmendi 2024).
         const name = getTipDisplayName(document, tip.id);
-        const earlier = seen.get(name);
+        let piece = tip.parent ?? tip.id;
+        let climbing = true;
+
+        while (climbing)
+        {
+            climbing = false;
+
+            for (const node of document.nodes)
+            {
+                if (node.id === piece && node.parent !== null)
+                {
+                    piece = node.parent;
+                    climbing = true;
+                }
+            }
+        }
+
+        const key = `${piece}\n${name}`;
+        const earlier = seen.get(key);
 
         if (earlier !== undefined)
         {
@@ -1613,7 +1633,7 @@ function runQualityChecks(document: ExtractionDocument): void
         }
         else
         {
-            seen.set(name, tip.id);
+            seen.set(key, tip.id);
         }
     }
 

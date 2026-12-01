@@ -438,6 +438,17 @@ export function chooseMatch(label: string | null, names: Array<string>, knownNam
         return exact !== null && exact.similarity >= 0.9 ? exact : matchCladeName(bare, knownClades);
     }
 
+    // A name of the paper's list with a note in brackets after it is that name: among a
+    // dozen specimen numbers alike but for a digit, the note made the nearest number no
+    // nearer than the next, and the label matched none (Scannella 2014, "MOR 3011 (m3)").
+    const noted = /^(.+?)\s*\([^()]*\)$/.exec(label);
+    const plain = noted === null || names.length === 0 ? null : matchName(noted[1], names);
+
+    if (plain !== null && plain.similarity >= 0.98)
+    {
+        return { ...plain, accepted: true };
+    }
+
     const own = names.length === 0 ? null : matchName(label, names);
 
     if (own !== null && own.accepted)

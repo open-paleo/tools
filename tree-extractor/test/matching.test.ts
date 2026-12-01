@@ -186,3 +186,15 @@ test("abbreviations of nomenclature are no part of a name", () =>
         assert.ok(match !== null && match.accepted && match.name === "Aus bus", label);
     }
 });
+
+test("a listed name with a note in brackets after it is that name", () =>
+{
+    const names = ["MOR 3011", "MOR 3010", "MOR 3027", "MOR 3081", "MOR 1120"];
+    const match = chooseMatch("MOR 3011 (m3)", names, []);
+
+    assert.equal(match?.name, "MOR 3011");
+    assert.equal(match?.accepted, true);
+
+    // A note after a name the list does not hold changes nothing.
+    assert.notEqual(chooseMatch("MOR 9999 (m3)", names, [])?.accepted, true);
+});

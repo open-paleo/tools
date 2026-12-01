@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A label that is a name of the paper's list with a note in brackets after it is matched
+  to that name.
+- `duplicate-name` is reported only for two tips of one tree: a figure of two trees over
+  the same taxa has each name once in each.
 - A node of three branches or more is taken apart where a second upright a few pixels
   right of its own holds some of them (`ladder-nodes-split` in the QC list): on a ladder
   of nodes drawn close together a pair came out as part of a polytomy.
