@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A figure drawn in hairlines too pale to count as ink, an old print scanned, is read:
+  when a reading finds no tree at all the figure is read again with ink taken up to
+  luminance 230, and that reading is kept when it places its tips (`pale-ink-read` in the
+  QC list).
+- On a slanted tree, a tip whose branch broke off short of the tip line is set at the
+  start of the name its branch points at, when no tip has that name
+  (`tip-carried-to-name`); it had been dropped. A tip may also stand anywhere in the
+  height of its slanted name, not only in the lower part.
 - Slanted names whose letters are as thick as the drawing's lines, small type from an old
   scan or bold type, are read. They had passed for line art: no row was found where they
   stood, the reading erased them from its crops, and the trace ran on from each tip along

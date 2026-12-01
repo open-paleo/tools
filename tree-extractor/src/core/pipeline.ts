@@ -38,7 +38,7 @@ import { blankPictures, blankRenders, clearDarkGrounds, eraseTinyLettering, remo
 import { straightenForks } from "./forks.ts";
 import { resolveStaircases } from "./staircase.ts";
 import { normalizeName, scoreName } from "./matching.ts";
-import { clampBox, cropImage, rotateBox, scaleDocument, translateDocument } from "./geometry.ts";
+import { clampBox, cropImage, mapPointFromFrame, rotateBox, scaleDocument, translateDocument } from "./geometry.ts";
 import { createId, deleteTip, sortChildren } from "./edit.ts";
 
 /**
@@ -1753,8 +1753,71 @@ function dropTipsBehindLine(document: ExtractionDocument, glyphHeight: number): 
         }
     }
 
+    // A tip that ends behind the line may be a branch that broke off short, a hairline too
+    // pale to follow to its end (Gauthier 1986, the first of its eight tips). Where the branch, run on
+    // from its node through the tip, comes to the start of a slanted name that no tip has,
+    // at the tip line, the tip is set there and takes the name.
+    const nodes = new Map<string, TreeNode>();
+
+    for (const node of document.nodes)
+    {
+        nodes.set(node.id, node);
+    }
+
     for (const id of behind)
     {
+        let tip: Tip | null = null;
+
+        for (const candidate of document.tips)
+        {
+            tip = candidate.id === id ? candidate : tip;
+        }
+
+        const parent = tip === null || tip.parent === null ? undefined : nodes.get(tip.parent);
+        let kept = false;
+
+        if (tip !== null && parent !== undefined)
+        {
+            // A node of a slanted tree is a point.
+            const nodeY = (parent.y0 + parent.y1) / 2;
+            const length = Math.hypot(tip.x - parent.x, tip.y - nodeY);
+            let best: TextLine | null = null;
+            let bestAhead = Infinity;
+
+            for (const row of document.textLines)
+            {
+                if (row.frame === undefined || row.role !== "unassigned" || row.glyphCount < 4 || length < glyphHeight)
+                {
+                    continue;
+                }
+
+                const start = mapPointFromFrame(row.frame, row.box.x0, (row.box.y0 + row.box.y1) / 2);
+                const ahead = ((start.x - parent.x) * (tip.x - parent.x) + (start.y - nodeY) * (tip.y - nodeY)) / length;
+                const aside = Math.abs((start.x - parent.x) * (tip.y - nodeY) - (start.y - nodeY) * (tip.x - parent.x)) / length;
+
+                if (ahead > length && aside <= 1.5 * glyphHeight && Math.abs(start.x - line) <= 2 * glyphHeight && ahead < bestAhead)
+                {
+                    best = row;
+                    bestAhead = ahead;
+                }
+            }
+
+            if (best !== null)
+            {
+                tip.x = Math.round(parent.x + ((tip.x - parent.x) * bestAhead) / length);
+                tip.y = Math.round(nodeY + ((tip.y - nodeY) * bestAhead) / length);
+                tip.textLine = best.id;
+                best.role = "tip";
+                kept = true;
+                issues.push({ severity: "info", code: "tip-carried-to-name", message: `tip ${id} ended short of the tip line; its branch run on meets a name no tip had, and the tip was set there`, subject: id });
+            }
+        }
+
+        if (kept)
+        {
+            continue;
+        }
+
         deleteTip(document, id);
         issues.push({ severity: "info", code: "tip-behind-line", message: `tip ${id} ended well behind the tip line with no label and was dropped`, subject: null });
     }
@@ -2253,7 +2316,33 @@ export async function extractTree(givenImage: RgbaImage, options: Partial<Extrac
 
     if (!large && (typeHeight < largeTypeForFigure || typeHeight < largeTypeShare * shorter))
     {
-        return extractTreeAtSize(givenImage, options);
+        const plain = await extractTreeAtSize(givenImage, options);
+        const given = options.parameters ?? {};
+
+        // A figure that gives no tree at all may be drawn in hairlines too pale to count
+        // as ink: an old print scanned, its lines a pixel or two of gray on cream (Gauthier
+        // 1986, luminance 160 to 220). It is read again with the thresholds just under the
+        // paper, and that reading kept when it finds a tree. Thresholds set by the caller
+        // are left as they are.
+        if (plain.tips.length > 0 || given.inkThreshold !== undefined || given.lineThreshold !== undefined || given.lineThresholdWeak !== undefined)
+        {
+            return plain;
+        }
+
+        const pale = await extractTreeAtSize(givenImage, { ...options, parameters: { ...given, inkThreshold: paleInkThreshold, lineThreshold: paleInkThreshold, lineThresholdWeak: paleInkThreshold + 10 } });
+
+        // A tree, not scraps: three tips placed, and half of those it has. With ink taken
+        // that light, the texture of a drawing gives loose ends by the dozen.
+        const placed = countPlacedTips(pale);
+
+        if (placed < 3 || 2 * placed < pale.tips.length)
+        {
+            return plain;
+        }
+
+        pale.qc.push({ severity: "info", code: "pale-ink-read", message: `no tree was found at the usual thresholds, so the figure was read again with ink taken up to luminance ${paleInkThreshold}`, subject: null });
+
+        return pale;
     }
 
     const factor = typeHeight / ordinaryTypeHeight;
@@ -2271,6 +2360,11 @@ export async function extractTree(givenImage: RgbaImage, options: Partial<Extrac
 
     return document;
 }
+
+/**
+ * Luminance under which a pixel is ink when a figure is read again for pale lines.
+ */
+const paleInkThreshold = 230;
 
 /**
  * Fewest wedges of collapsed clades for a figure's labels to be taken as standing far apart.

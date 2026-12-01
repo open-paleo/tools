@@ -93,7 +93,9 @@ export function assignLabels(document: ExtractionDocument): void
             // (Fanti 2015 sets every label that way; a slanted branch meets its label at the
             // baseline), and rows are paired nearest first, so a row that far above belongs to
             // this tip only when no tip sits nearer to it.
-            const fits = line.frame === undefined ? rise <= 0.8 * glyph && rise >= -1.3 * glyph : rise <= 0.7 * rowHeight && rise >= -(1.8 * glyph + 0.4 * rowHeight);
+            // In a frame the tip may stand anywhere in the row's height: a branch that comes
+            // up to its name from the side meets the first letter high (Gauthier 1986, Avialae).
+            const fits = line.frame === undefined ? rise <= 0.8 * glyph && rise >= -1.3 * glyph : rise <= rowHeight && rise >= -(1.8 * glyph + 0.4 * rowHeight);
 
             if (isLabelSized(line, glyph) && fits && offset >= -reachBack && offset <= 5 * glyph)
             {
