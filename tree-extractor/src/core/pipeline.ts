@@ -3296,8 +3296,8 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // trace without them finds the tip line, so that bold text inside the tree does not pass
     // for a marker.
     const tipMarkers = slantedFigure ? keepShapesBeyond(findFatShapes(subtractMask(textInk, lineInk), Math.max(2, Math.round(thickness / 5))), traceSlantedTree(lineInk, thickness, glyphHeight, roughBoxes).result.tips, 2 * glyphHeight) : null;
-    const slantedTrace = slantedFigure ? traceSlantedTree(lineInk, thickness, glyphHeight, roughBoxes, tipMarkers) : null;
-    const trace = slantedTrace === null ? traceRectangularTree(horizontals, verticals, tolerance, reach, labelBoxes, 3 * glyphHeight, labelRows, 1.5 * glyphHeight, connectors, flattened.lines >= wedgesForFarRows) : slantedTrace.result;
+    let slantedTrace = slantedFigure ? traceSlantedTree(lineInk, thickness, glyphHeight, roughBoxes, tipMarkers) : null;
+    let trace = slantedTrace === null ? traceRectangularTree(horizontals, verticals, tolerance, reach, labelBoxes, 3 * glyphHeight, labelRows, 1.5 * glyphHeight, connectors, flattened.lines >= wedgesForFarRows) : slantedTrace.result;
     recordLap("trace");
     announce("Finding labels");
 
@@ -3323,14 +3323,41 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
 
     // The outline of a hollow bar read as one branch is line art over its whole box.
     const lineArtBoxes = [...usedBoxes, ...findStubExtensions(lineInk, usedBoxes, glyphHeight), ...hollowOutlines];
-    const lineArtMask = slantedTrace === null
+    let lineArtMask = slantedTrace === null
         ? dilate(keepInkInBoxes(lineArtBoxes, textInk, glyphMask, thickness), 1)
         : dilate(slantedTrace.skeleton, Math.max(1, Math.round(thickness / 2) + 1));
-    const text = detectTextLines(smallDiscs.length + markChains.length === 0 ? textInk : blankMaskAreas(textInk, [...smallDiscs, ...markChains]), { lineArtMask, minY: parameters.textMinY, markerMask: unionMask(markers, paleMarkers), rowsFarApart: farRows || flattened.lines >= wedgesForFarRows, keepRows: !slantedFigure });
+    let text = detectTextLines(smallDiscs.length + markChains.length === 0 ? textInk : blankMaskAreas(textInk, [...smallDiscs, ...markChains]), { lineArtMask, minY: parameters.textMinY, markerMask: unionMask(markers, paleMarkers), rowsFarApart: farRows || flattened.lines >= wedgesForFarRows, keepRows: !slantedFigure });
 
     // Labels set at a slant are found again in a level frame of their own; the level rows in
     // that zone, fragments of the same labels, give way to them.
-    const slanted = parameters.slantedLabels ? detectSlantedLabels(textInk, lineArtMask, trace.tips, glyphHeight, (parameters.minLabelSlant * Math.PI) / 180) : null;
+    let slanted = parameters.slantedLabels ? detectSlantedLabels(textInk, lineArtMask, trace.tips, glyphHeight, (parameters.minLabelSlant * Math.PI) / 180) : null;
+
+    // Where whole names of a slanted figure had passed for line art, the skeleton ran on
+    // from each tip along its name and forked in it (Calvo 1995, twenty-four tips for
+    // fifteen, the names of six no tip's). The tree is traced again without them.
+    if (slantedTrace !== null && slanted !== null)
+    {
+        // How far the first trace ran along such names: a letter height to a tip at the
+        // least. Where the names only touch the ends of their branches the trace is right
+        // as it is, and traced again it lost two names of thirty-six (Yates 2005).
+        let along = 0;
+
+        for (let index = 0; index < slanted.lettering.data.length; index++)
+        {
+            along += slanted.lettering.data[index] & slantedTrace.skeleton.data[index];
+        }
+
+        if (along >= glyphHeight * trace.tips.length)
+        {
+            slantedTrace = traceSlantedTree(subtractMask(lineInk, slanted.lettering), thickness, glyphHeight, roughBoxes, tipMarkers);
+            trace = slantedTrace.result;
+            lineArtMask = dilate(slantedTrace.skeleton, Math.max(1, Math.round(thickness / 2) + 1));
+            text = detectTextLines(smallDiscs.length + markChains.length === 0 ? textInk : blankMaskAreas(textInk, [...smallDiscs, ...markChains]), { lineArtMask, minY: parameters.textMinY, markerMask: unionMask(markers, paleMarkers), rowsFarApart: farRows || flattened.lines >= wedgesForFarRows, keepRows: !slantedFigure });
+            slanted = detectSlantedLabels(textInk, lineArtMask, trace.tips, glyphHeight, (parameters.minLabelSlant * Math.PI) / 180) ?? slanted;
+            trace.issues.push({ severity: "info", code: "slanted-retraced", message: "names set at a slant had passed for line art; the tree was traced again without them", subject: null });
+        }
+    }
+
     // A row that is one solid piece, long and flat, is a range bar that was too thick for a
     // line and not a word: as a row it would be its own tip's label, and the name set over
     // it would go unpaired (Carr 2010, Cf. Alectrosaurus). Letters run together into one
@@ -3764,7 +3791,8 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
 
     if (options.ocr)
     {
-        const erased = paintMask(gray, lineArtMask, 255);
+        // Slanted names that had passed for line art stay in the image that is read.
+        const erased = paintMask(gray, slanted === null ? lineArtMask : subtractMask(lineArtMask, slanted.lettering), 255);
         // Large letters need no upscaling for Tesseract and cost it time in proportion to their
         // area, so the scale brings letters to about the target height and no further.
         const ocrScale = Math.min(parameters.ocrScale, Math.max(1, parameters.ocrGlyphTarget / glyphHeight));

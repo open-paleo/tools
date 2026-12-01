@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Slanted names whose letters are as thick as the drawing's lines, small type from an old
+  scan or bold type, are read. They had passed for line art: no row was found where they
+  stood, the reading erased them from its crops, and the trace ran on from each tip along
+  its name. In the level frame of the labels they are told from line art again, kept for
+  the reading, and the tree is traced once more without them (`slanted-retraced` in the QC
+  list).
 - A tree with its character changes drawn on it is read: rows of small circles, open and
   solid, along every branch, with a number over and under each. The numbers, far smaller
   than the figure's type, are erased (`tiny-lettering-erased` in the QC list) and the

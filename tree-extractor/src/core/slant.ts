@@ -56,6 +56,11 @@ export type SlantedLabels = {
      * The measurement that decided it.
      */
     measure: SlantMeasure;
+
+    /**
+     * Ink of the figure that had passed for line art and was found to be lettering.
+     */
+    lettering: Mask;
 };
 
 /**
@@ -315,6 +320,74 @@ function findLabelZone(tips: Array<Tip>, width: number, height: number, glyphHei
 }
 
 /**
+ * Takes lettering out of the line art of a slanted frame. Where the letters are small or
+ * bold their strokes are as thick as the drawing's lines, and whole names pass for line
+ * art: no row is then found where they stand (Calvo 1995, fifteen names of letters nine
+ * pixels tall, none found). In the frame a name lies level, and a piece of its ink is as
+ * tall as a letter, broader than half its height, solid, and has an upright stroke: a
+ * branch's stub there is thin, and the outline of a collapsed clade's triangle is mostly
+ * ground.
+ *
+ * @param ink - All the ink, in the frame.
+ * @param lines - The line art, in the frame; changed in place.
+ * @param glyphHeight - Glyph height in pixels.
+ * @returns The line art that was taken out, in the frame.
+ */
+export function restoreLettering(ink: Mask, lines: Mask, glyphHeight: number): Mask
+{
+    const pieces = findConnectedComponents(ink);
+    const restored: Mask = { width: ink.width, height: ink.height, data: new Uint8Array(ink.width * ink.height) };
+
+    for (let label = 1; label <= pieces.components.length; label++)
+    {
+        const { box, area } = pieces.components[label - 1];
+        const across = box.x1 - box.x0;
+        const down = box.y1 - box.y0;
+
+        if (down < 0.5 * glyphHeight || down > 1.6 * glyphHeight || 2 * across < down || 10 * area < 3 * across * down)
+        {
+            continue;
+        }
+
+        // A letter has an upright stroke: somewhere the piece is ink for near half a letter
+        // height down one column. The end of a branch that lies in the frame a little off
+        // the level is as tall as a letter over its length and thin at every column (Ji
+        // 1998, where it was joined to the row of a name beside it).
+        let tallest = 0;
+
+        for (let x = box.x0; x < box.x1 && tallest < 0.45 * glyphHeight; x++)
+        {
+            let run = 0;
+
+            for (let y = box.y0; y < box.y1; y++)
+            {
+                run = pieces.labels[y * ink.width + x] === label ? run + 1 : 0;
+                tallest = Math.max(tallest, run);
+            }
+        }
+
+        if (tallest < 0.45 * glyphHeight)
+        {
+            continue;
+        }
+
+        for (let y = box.y0; y < box.y1; y++)
+        {
+            for (let x = box.x0; x < box.x1; x++)
+            {
+                if (pieces.labels[y * ink.width + x] === label && lines.data[y * ink.width + x] === 1)
+                {
+                    lines.data[y * ink.width + x] = 0;
+                    restored.data[y * ink.width + x] = 1;
+                }
+            }
+        }
+    }
+
+    return restored;
+}
+
+/**
  * Orders numbers ascending.
  *
  * @param left - First number.
@@ -395,12 +468,44 @@ export function detectSlantedLabels(textInk: Mask, lineArtMask: Mask, tips: Arra
     // several letters apart the text pass took them for one row broken in pieces and
     // raised its letter height to mend it, to 50 pixels for letters of 18; the three
     // lowest names were then no rows at all (Ji 1998).
-    const detection = detectTextLines(rotateMaskToFrame(textInk, zone, frame), { lineArtMask: rotateMaskToFrame(lineArtMask, zone, frame), minY: 0, rowsFarApart: true });
+    const frameInk = rotateMaskToFrame(textInk, zone, frame);
+    const frameLines = rotateMaskToFrame(lineArtMask, zone, frame);
+
+    // What was restored, in the figure's own coordinates: the reading erases line art
+    // from its crops, and must leave these letters in them.
+    const restored = restoreLettering(frameInk, frameLines, glyphHeight);
+    const lettering: Mask = { width: textInk.width, height: textInk.height, data: new Uint8Array(textInk.width * textInk.height) };
+
+    for (let y = 0; y < restored.height; y++)
+    {
+        for (let x = 0; x < restored.width; x++)
+        {
+            if (restored.data[y * restored.width + x] === 0)
+            {
+                continue;
+            }
+
+            const point = mapPointFromFrame(frame, x, y);
+            const column = Math.round(point.x);
+            const row = Math.round(point.y);
+
+            // The pixel and those round it: a turned grid does not land on every pixel.
+            for (let nearY = Math.max(0, row - 1); nearY <= Math.min(lettering.height - 1, row + 1); nearY++)
+            {
+                for (let nearX = Math.max(0, column - 1); nearX <= Math.min(lettering.width - 1, column + 1); nearX++)
+                {
+                    lettering.data[nearY * lettering.width + nearX] = 1;
+                }
+            }
+        }
+    }
+
+    const detection = detectTextLines(frameInk, { lineArtMask: frameLines, minY: 0, rowsFarApart: true });
 
     for (const line of detection.lines)
     {
         line.frame = frame;
     }
 
-    return { frame, zone, lines: detection.lines, measure };
+    return { frame, zone, lines: detection.lines, measure, lettering };
 }
