@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.21.0 (2026-11-30)
+
 - The second tip of a node too short to trace is read (`sister-stub-tips-recovered` in the
   QC list): a name with no tip under or over a named tip's name, where a short upright
   joins the two rows' heights and a stub leaves it toward each name.
