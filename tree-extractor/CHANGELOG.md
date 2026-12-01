@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Tips marked with a square of color are read: a small filled square with a thin outline
+  at the end of each branch, with the tip's name beginning a few pixels after it, is
+  redrawn as the end of the branch (`square-markers-read` in the QC list). The outline had
+  been traced as four lines and its corners taken for tips.
+- A short tip whose name is a number is kept when the number is a name of the paper's
+  list: the tips of a tree of specimens are catalog numbers. It had been dropped as a
+  support value that a fragment of a branch took for its label.
+
 ## 0.22.0 (2026-12-01)
 
 - A figure drawn in hairlines too pale to count as ink, an old print scanned, is read:

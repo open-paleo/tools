@@ -27,6 +27,7 @@ import { assessReading } from "./assess.ts";
 import { eraseDottedLines, fillHatchedBars, joinDashedLines, joinDashedNests } from "./dots.ts";
 import { eraseHatchedBand } from "./hatching.ts";
 import { drawOutlinedBranches } from "./outlined.ts";
+import { drawSquareMarkers } from "./tip-squares.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
@@ -1420,7 +1421,10 @@ function removeNumericDebrisTips(document: ExtractionDocument, maxLength: number
             continue;
         }
 
-        const numeric = /^[0-9./]+$/.test(tip.label);
+        // A number that is a name of the paper's list is a name: the tips of a tree of
+        // specimens are catalog numbers (Penkalski 2018, "813" on a branch two letters long).
+        const listed = tip.match !== null && tip.match.accepted && tip.match.source === "list";
+        const numeric = !listed && /^[0-9./]+$/.test(tip.label);
         const scrap = tip.label.length <= 3 && (tip.match === null || !tip.match.accepted);
 
         if (!numeric && !scrap)
@@ -2758,8 +2762,12 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     const dashedLevel = joinDashedLines(nested.image, parameters.inkThreshold);
     recordStep("dashed lines");
     // And lineages drawn as outlined bars are redrawn as lines.
-    const unbarred = drawOutlinedBranches(dashedLevel.image, parameters.inkThreshold);
+    const outlined = drawOutlinedBranches(dashedLevel.image, parameters.inkThreshold);
     recordStep("outlined bars");
+    // And squares of color at the ends of branches as the ends themselves.
+    const squared = drawSquareMarkers(outlined.image, parameters.inkThreshold, typeHeight);
+    const unbarred = { image: squared.image, bars: outlined.bars };
+    recordStep("square markers");
     const dashed = { image: unbarred.image, lines: dashedLevel.lines + nested.lines };
     // And bars drawn in hatching are filled.
     const hatched = fillHatchedBars(dashed.image, parameters.inkThreshold);
@@ -2839,6 +2847,11 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     if (hatched.lines > 0)
     {
         orientationIssues.push({ severity: "info", code: "hatched-bars-filled", message: `${hatched.lines} bar(s) drawn in hatching were read as solid bars`, subject: null });
+    }
+
+    if (squared.markers > 0)
+    {
+        orientationIssues.push({ severity: "info", code: "square-markers-read", message: `${squared.markers} square(s) of color at the ends of branches were read as the ends themselves`, subject: null });
     }
 
     if (unbarred.bars > 0)
