@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A row of text that took in a support value, a node's line, the stub of a tip and the
+  tip's name is parted at the stub also where the row begins farther left, with the end of
+  the parent node's value and that node's line in it. The value is measured from the last
+  upright before it; such a row had been left whole, and the stub in it was lettering that
+  no branch could be.
 - A short tip's branch between two names is kept where the type is large. Each row of
   text clips branches for a letter's height past its letters, and a clade's name left of a
   node together with the tip's name right of it covered a branch a letter and a half long

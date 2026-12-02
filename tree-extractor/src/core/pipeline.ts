@@ -1115,11 +1115,17 @@ function splitRowsAtLines(rows: Array<TextLine>, glyphMask: Mask, lineInk: Mask,
             // upright stands in the stretch without letters and runs on past the row, to the
             // sister tip: the end of a bar the name is printed on does not (Wang 2025), nor a
             // stroke between two words (Delcourt 2020). The piece before it is half a letter
-            // wide at least and holds no upright of its own: the risers of a staircase a few
-            // pixels apart are neither (Zheng 2018, Fonseca 2024).
-            let fenced = crossed && stretch >= glyphHeight && cuts.length === 0 && before >= 0.5 * glyphHeight && before < 2.5 * glyphHeight && sparse && lined >= 0.4 * stretch;
+            // wide at least, from the last upright before it: the risers of a staircase a few
+            // pixels apart leave less (Zheng 2018, Fonseca 2024).
+            // The value is measured from the last upright before it, where the row took in
+            // more: the end of the parent node's own value and that node's line, on a ladder
+            // of short nodes each with its value to the left (Cau 2018, nine such rows, each
+            // left whole because its first piece held an upright; ten splits came back with
+            // them). Between the risers of a staircase a few pixels apart the piece is under
+            // half a glyph, and the row is left as before.
+            let valueStart = box.x0;
 
-            for (let column = box.x0; fenced && column < lineStart; column++)
+            for (let column = box.x0; lineStart >= 0 && column < lineStart; column++)
             {
                 let line = 0;
 
@@ -1128,8 +1134,11 @@ function splitRowsAtLines(rows: Array<TextLine>, glyphMask: Mask, lineInk: Mask,
                     line += lineInk.data[y * glyphMask.width + column];
                 }
 
-                fenced = 2 * line < box.y1 - box.y0;
+                valueStart = 2 * line >= box.y1 - box.y0 ? column + 1 : valueStart;
             }
+
+            const value = lineStart - valueStart;
+            const fenced = crossed && stretch >= glyphHeight && cuts.length === 0 && value >= 0.5 * glyphHeight && value < 2.5 * glyphHeight && sparse && lined >= 0.4 * stretch;
 
             if (lineStart >= 0 && seenLetters && (parted || led || fenced) && box.x1 - x >= 2 * glyphHeight)
             {
