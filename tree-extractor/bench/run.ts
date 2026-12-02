@@ -268,7 +268,9 @@ type SummaryRow = {
 };
 
 const benchDir = path.dirname(url.fileURLToPath(import.meta.url));
-const outDir = path.join(benchDir, "out");
+// A run without name lists writes to a folder of its own, so that it stands beside the
+// run with them and the two can be compared.
+const outDir = process.argv.includes("--no-names") ? path.join(benchDir, "out", "no-names") : path.join(benchDir, "out");
 const skipOcr = process.argv.includes("--no-ocr");
 // With --steps the time each step takes is printed for every case.
 const withSteps = process.argv.includes("--steps");

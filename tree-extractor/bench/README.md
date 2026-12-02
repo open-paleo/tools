@@ -48,6 +48,12 @@ referenced from the corpus archive's `census/figures/`, while the seven openly l
 moved to `bench/cases/` with their images. Once a case has been checked and is stable, it
 moves to `bench/cases/`.
 
+`npm run bench:no-names` reads every case again with its name list withheld, into
+`bench/out/no-names`, and prints the tally by cause for that run; `npm run bench:causes`
+prints the same for the run with the lists. Every case has a list, so the regular runs do
+not show how a figure reads without one. It takes as long as the two regular runs together
+and is not part of them: run it for a release and when name matching changes.
+
 A case may record what a person would do with the tool on its figure, and is then read that
 way: `region` and `exclude` for areas to read or leave out, `lift_ground` for a tree drawn
 on a colored ground, and `join_at` for one tree drawn in parts. With `join_at`, each part is

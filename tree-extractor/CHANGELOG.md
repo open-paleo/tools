@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Benchmark: `npm run bench:no-names` reads every case with its name list withheld and
+  tallies the result by cause, beside the regular run. At 0.23.0 the gold figures name
+  9,689 of 9,960 tips with their lists and 8,651 without.
+
 ## 0.23.0 (2026-12-02)
 
 - A row of text that took in a support value, a node's line, the stub of a tip and the

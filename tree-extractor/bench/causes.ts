@@ -4,6 +4,9 @@
  * and the step says where the work is: tracing, pairing, reading or matching.
  *
  *   npm run bench && npm run bench:holdout && npm run bench:causes
+ *
+ * With --no-names it tallies the run made without the papers' name lists, which
+ * `npm run bench:no-names` writes to bench/out/no-names.
  */
 
 import * as fs from "node:fs";
@@ -241,6 +244,8 @@ function createTotal(name: string): CauseRow
 }
 
 const benchDir = path.dirname(url.fileURLToPath(import.meta.url));
+const withoutNames = process.argv.includes("--no-names");
+const outDir = withoutNames ? path.join(benchDir, "out", "no-names") : path.join(benchDir, "out");
 const rows = new Array<CauseRow>();
 
 for (const root of [path.join(benchDir, "cases"), path.join(benchDir, "holdout", "cases")])
@@ -248,7 +253,7 @@ for (const root of [path.join(benchDir, "cases"), path.join(benchDir, "holdout",
     for (const entry of fs.readdirSync(root).sort())
     {
         const casePath = path.join(root, entry, "case.json");
-        const documentPath = path.join(benchDir, "out", entry, "document.json");
+        const documentPath = path.join(outDir, entry, "document.json");
 
         if (!fs.existsSync(casePath) || !fs.existsSync(documentPath))
         {
@@ -287,6 +292,12 @@ for (const row of rows)
 }
 
 console.log("");
+
+if (withoutNames)
+{
+    console.log("read without the papers' name lists:");
+}
+
 console.log(formatRow(`${all.name} (${rows.length})`, all));
 console.log(formatRow(withAxis.name, withAxis));
 console.log(formatRow(without.name, without));
