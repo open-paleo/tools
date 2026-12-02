@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.23.0 (2026-12-02)
+
 - A row of text that took in a support value, a node's line, the stub of a tip and the
   tip's name is parted at the stub also where the row begins farther left, with the end of
   the parent node's value and that node's line in it. The value is measured from the last
