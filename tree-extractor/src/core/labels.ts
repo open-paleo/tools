@@ -476,7 +476,8 @@ export function chooseMatch(label: string | null, names: Array<string>, knownNam
  * known taxa are a fallback for spelling, not the paper's own list, and they do not hold
  * every species: a figure's "Zalmoxes shqiperorum" matched the list's "Zalmoxes" and lost
  * its species, though it had been read correctly. The genus takes the list's spelling and the
- * species stays as read; so does an indeterminate species, "sp." or "sp. 2".
+ * species stays as read; so does an indeterminate species, "sp." or "sp. 2", and what the
+ * figure prints after the species.
  *
  * @param label - Cleaned label as read.
  * @param match - Accepted match from the known taxa.
@@ -509,12 +510,29 @@ function keepReadSpecies(label: string, match: NameMatch): NameMatch
         return { ...match, name: `${match.name} ${rest}` };
     }
 
-    if (words.length !== 2 || !/^\p{Ll}{4,}$/u.test(words[1]))
+    // The species: a word of four small letters or more. Three would take "gui" and also
+    // the scrap a mark leaves after a genus ("oul", Pol 2012), and the two cannot be told
+    // apart without a list.
+    if (!/^\p{Ll}{4,}$/u.test(words[1]))
     {
         return match;
     }
 
-    return { ...match, name: `${match.name} ${words[1]}`, speciesAsRead: true };
+    // And what the figure prints after it, as read: a place, a note in brackets, a
+    // specimen's number (Gates 2021, three species of one genus each with its region
+    // after it, all three written as the genus alone without this). A scrap of one or two
+    // characters is a mark read as letters, and is left out.
+    const kept = [words[1]];
+
+    for (const word of words.slice(2))
+    {
+        if (/^\p{L}{4,}$/u.test(word) || /\d.*\d/.test(word) || /^\([^()]+\)$/.test(word))
+        {
+            kept.push(word);
+        }
+    }
+
+    return { ...match, name: `${match.name} ${kept.join(" ")}`, speciesAsRead: true };
 }
 
 /**

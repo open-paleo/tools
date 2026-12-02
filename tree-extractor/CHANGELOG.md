@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Without a name list, a tip whose genus the known taxa hold and whose species they do not
+  keeps its species as read also where more is printed after the species: a region, a note
+  in brackets or a specimen's number, which stays as read too. Such tips had been written
+  as the genus alone, several species of one genus alike.
 - Benchmark: `npm run bench:no-names` reads every case with its name list withheld and
   tallies the result by cause, beside the regular run. At 0.23.0 the gold figures name
   9,689 of 9,960 tips with their lists and 8,651 without.

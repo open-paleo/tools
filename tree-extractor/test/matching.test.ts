@@ -209,3 +209,16 @@ test("a specimen number in capitals with a letter misread is matched to the pape
     assert.equal(chooseMatch("ISIR306 C", ["ISIR306c", "Zalmoxes robustus"], [])?.name, "ISIR306c");
     assert.equal(chooseMatch("ISIR306 C", ["ISIR306c", "Zalmoxes robustus"], [])?.accepted, true);
 });
+
+test("a species the known taxa do not hold stays as read, with what the figure prints after it", () =>
+{
+    const known = ["Zalmoxes", "Zalmoxes robustus"];
+
+    // A place after the species, and a note in brackets.
+    assert.equal(chooseMatch("Zalmoxes shqiperorum Mongolia", [], known)?.name, "Zalmoxes shqiperorum Mongolia");
+    assert.equal(chooseMatch("Zalmoxes shqiperorum (A)", [], known)?.name, "Zalmoxes shqiperorum (A)");
+
+    // A mark read as letters after the genus is no species, and a scrap after one is dropped.
+    assert.equal(chooseMatch("Zalmoxes oul", [], known)?.name, "Zalmoxes");
+    assert.equal(chooseMatch("Zalmoxes shqiperorum J", [], known)?.name, "Zalmoxes shqiperorum");
+});
