@@ -420,8 +420,10 @@ export function chooseMatch(label: string | null, names: Array<string>, knownNam
     }
 
     // A tip printed in capitals is a collapsed clade (COELURIDAE), not a taxon with a typo;
-    // it keeps its printed name unless a list has it exactly.
-    if (isCladeName(label))
+    // it keeps its printed name unless a list has it exactly. Capitals with a digit among
+    // them are a specimen's number, institute and all, and are matched as any name is: a
+    // letter misread in "AODF 836" is a typo, and was left unmatched as a clade's would be.
+    if (isCladeName(label) && !/\d/.test(label))
     {
         const exact = names.length === 0 ? null : matchName(label, names);
 

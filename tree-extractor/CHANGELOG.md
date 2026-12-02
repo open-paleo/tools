@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A specimen number read with a letter wrong is matched to the paper's list. A reading all
+  in capitals is a collapsed clade's name and is kept as printed unless the list has it
+  exactly; "AQODF 836" for AODF 836 and "ISIR306 C" for ISIR306c were taken for such names
+  and left unmatched. Capitals with a digit among them are now matched as any name is.
 - A tip whose range bar begins at its node's line is read in four more cases
   (`stub-tips-recovered`): the bar is a strong color as pale as paper by its luminance,
   orange or yellow; the node's line ends on the bar's upper or lower part, short of the

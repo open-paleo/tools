@@ -198,3 +198,14 @@ test("a listed name with a note in brackets after it is that name", () =>
     // A note after a name the list does not hold changes nothing.
     assert.notEqual(chooseMatch("MOR 9999 (m3)", names, [])?.accepted, true);
 });
+
+test("a specimen number in capitals with a letter misread is matched to the paper's list", () =>
+{
+    // Capitals alone are a clade's name, kept as printed unless the list has it exactly.
+    assert.equal(chooseMatch("ZALMOXIDAF", ["Zalmoxes"], [])?.accepted ?? false, false); // cspell:disable-line
+
+    // With a digit among them they are a specimen's number, and a misread letter is a typo.
+    assert.equal(chooseMatch("AQODF 836", ["AODF 836", "Diamantinasaurus"], [])?.name, "AODF 836");
+    assert.equal(chooseMatch("ISIR306 C", ["ISIR306c", "Zalmoxes robustus"], [])?.name, "ISIR306c");
+    assert.equal(chooseMatch("ISIR306 C", ["ISIR306c", "Zalmoxes robustus"], [])?.accepted, true);
+});
