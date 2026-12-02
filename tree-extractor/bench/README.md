@@ -48,6 +48,12 @@ referenced from the corpus archive's `census/figures/`, while the seven openly l
 moved to `bench/cases/` with their images. Once a case has been checked and is stable, it
 moves to `bench/cases/`.
 
+A case may record what a person would do with the tool on its figure, and is then read that
+way: `region` and `exclude` for areas to read or leave out, `lift_ground` for a tree drawn
+on a colored ground, and `join_at` for one tree drawn in parts. With `join_at`, each part is
+read as a tree, and the second is joined to the first at the tip of that name, as in the
+viewer; the case is scored as one tree. Each has a note beside it in the case saying why.
+
 ## Batch run over a corpus
 
 `npm run bench:batch -- --manifest=<file.json> --root=<dir>` runs every figure of a manifest

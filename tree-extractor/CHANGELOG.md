@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Two trees of a reading can be joined in the viewer. In *Move*, the root of one tree
+  dropped on a tip of another takes the tip's place, and the tip's name becomes the
+  clade's: a tree drawn in two columns, where one column ends in a branch named for the
+  clade the other begins with. *Move the selection under* lists those tips first for the
+  root of a tree. The root of the main tree can now be moved into another tree; it had
+  been refused, and on a figure in two columns the main tree is often the one to move.
+- The viewer's Newick box shows every tree of a reading, one to a line, as the Newick
+  file has them.
+- Benchmark: a case may name the tip its second tree is joined at (`join_at`), and is then
+  scored as one tree, read as a person reads such a figure with the tool. Cau 2018 fig. 3,
+  one tree in two columns, is the first: 128 of 131 names in one tree, where the larger
+  column alone had 66.
 - Tips marked with a square of color are read: a small filled square with a thin outline
   at the end of each branch, with the tip's name beginning a few pixels after it, is
   redrawn as the end of the branch (`square-markers-read` in the QC list). The outline had

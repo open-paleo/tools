@@ -5,7 +5,7 @@
  */
 
 import type { ExtractionDocument, OcrEngine } from "../core/types.ts";
-import { formatDocumentAsNewick, getNodeDisplayLabel } from "../core/newick.ts";
+import { formatDocumentAsNewick, getNodeDisplayLabel, getTipDisplayName } from "../core/newick.ts";
 import { rotateBox } from "../core/geometry.ts";
 import type { TesseractLike, TesseractPaths } from "../ocr/tesseract.ts";
 import { viewerMarkup } from "./template.ts";
@@ -22,7 +22,7 @@ import { getRedrawOptions, getSelectionFromEvent, highlightSelection, renderResu
 import { downloadDocumentFile, downloadNewickFile, downloadNexusFile, downloadSvgFile } from "./exports.ts";
 import { PointerController } from "./interaction.ts";
 import type { EditResult } from "../core/edit.ts";
-import { addNode, addTip, deleteNode, deleteTip, findNodeById, findTipById, moveUnder } from "../core/edit.ts";
+import { addNode, addTip, deleteNode, deleteTip, findNodeById, findRootOf, findTipById, joinAtTip, moveUnder } from "../core/edit.ts";
 import { refreshDisconnectedIssues } from "../core/tree.ts";
 import { ExtractionClient } from "./extraction-client.ts";
 
@@ -225,7 +225,7 @@ export function mountTreeExtractor(root: HTMLElement, options: TreeExtractorOpti
             exclude: "Drag a rectangle over anything to leave out, such as a legend, a pie chart or a silhouette; draw as many as you need, and click one to take it away. Then press Extract tree. Escape leaves this mode.",
             "add-tip": "Click where the new tip's branch ends. Escape cancels.",
             "add-node": "Drag along the missing vertical connector, from its top to its bottom. Escape cancels.",
-            move: "Drag a tip or node and drop it on the node it should hang from; a loose piece, drawn in red, is restored by moving its root. Escape leaves move mode.",
+            move: "Drag a tip or node and drop it on the node it should hang from; a loose piece, drawn in red, is restored by moving its root. To join two trees, drop the root of one on the tip that stands for it in the other. Escape leaves move mode.",
         };
         const hint = hints[state.mode];
         modeHint.hidden = hint === undefined;
@@ -293,6 +293,24 @@ export function mountTreeExtractor(root: HTMLElement, options: TreeExtractorOpti
 
         if (extraction !== null && selection !== null)
         {
+            // The root of a tree can be joined to another tree at a tip that stands for it:
+            // those tips come first, by name.
+            const root = selection.kind === "node" ? findNodeById(extraction, selection.id) : null;
+
+            if (root !== null && root.parent === null)
+            {
+                for (const tip of extraction.tips)
+                {
+                    if (tip.parent !== null && findRootOf(extraction, tip.id) !== root.id)
+                    {
+                        const option = document.createElement("option");
+                        option.value = tip.id;
+                        option.textContent = `in place of tip ${tip.id} (${getTipDisplayName(extraction, tip.id)})`;
+                        moveTarget.append(option);
+                    }
+                }
+            }
+
             for (const node of extraction.nodes)
             {
                 if (node.id !== selection.id)
@@ -1117,19 +1135,31 @@ export function mountTreeExtractor(root: HTMLElement, options: TreeExtractorOpti
     }
 
     /**
-     * Moves a dragged tip or node under the node it was dropped on.
+     * Moves a dragged tip or node under the node it was dropped on, or joins a tree at the
+     * tip its root was dropped on.
      *
      * @param selection - What was dragged.
-     * @param parentId - Node it was dropped on.
+     * @param parentId - Node, or tip, it was dropped on.
      */
     function handleMoveUnder(selection: Selection, parentId: string): void
     {
         const document = state.extraction;
 
-        if (document !== null)
+        if (document === null)
         {
-            applyEdit(`moved ${selection.id} under ${parentId}`, () => moveUnder(document, selection.id, parentId), selection.kind);
+            return;
         }
+
+        // Dropped on a tip, or a tip chosen from the list: the selection is the root of a
+        // tree, and takes the tip's place.
+        if (findTipById(document, parentId) !== null)
+        {
+            applyEdit(`joined ${selection.id} at ${parentId}`, () => joinAtTip(document, selection.id, parentId), "node");
+
+            return;
+        }
+
+        applyEdit(`moved ${selection.id} under ${parentId}`, () => moveUnder(document, selection.id, parentId), selection.kind);
     }
 
     /**

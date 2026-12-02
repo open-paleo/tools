@@ -569,9 +569,9 @@ export function addNode(document: ExtractionDocument, x: number, y0: number, y1:
  * Moves a tip or node under another node. The element leaves its parent, which collapses
  * when left with one child, and joins the new parent's children in order of height; the new
  * parent's vertical grows to reach the element when it does not already. Moving an element
- * under itself or one of its own descendants is refused, as is moving the root; the root of
- * a disconnected piece, which has no parent either, may be moved, and that is how a piece the
- * trace could not connect is restored to the tree.
+ * under itself or one of its own descendants is refused. The root of a tree may be moved
+ * under a node of another tree of the reading: that is how a piece the trace could not
+ * connect is restored, and how two trees are joined.
  *
  * @param document - Document updated in place.
  * @param id - Tip or node to move.
@@ -606,9 +606,13 @@ export function moveUnder(document: ExtractionDocument, id: string, parentId: st
         return { ok: false, message: `${parentId} lies under ${id}; a node cannot hang from its own descendant`, id: null };
     }
 
+    // The root of the main tree may be moved into another tree of the reading: the trees
+    // are then one, and its root is the other's (a tree drawn in two columns, where the
+    // column read as the larger is the one that hangs from the other). Within its own tree
+    // every node lies under it, and the move was refused above.
     if (node !== null && node.id === document.root)
     {
-        return { ok: false, message: `${id} is the root; move its children instead`, id: null };
+        document.root = findRootOf(document, parentId);
     }
 
     const oldParentId = element.parent;
@@ -631,6 +635,125 @@ export function moveUnder(document: ExtractionDocument, id: string, parentId: st
     }
 
     return { ok: true, message: `moved ${id} under ${parentId}`, id };
+}
+
+/**
+ * Finds the root of the tree a tip or node belongs to.
+ *
+ * @param document - Document.
+ * @param id - Tip or node.
+ * @returns The identifier of its tree's root; the element's own when it has no parent.
+ */
+export function findRootOf(document: ExtractionDocument, id: string): string
+{
+    let current = id;
+
+    for (let steps = 0; steps <= document.nodes.length; steps++)
+    {
+        const element = findTipById(document, current) ?? findNodeById(document, current);
+
+        if (element === null || element.parent === null)
+        {
+            return current;
+        }
+
+        current = element.parent;
+    }
+
+    return current;
+}
+
+/**
+ * Joins a tree to another at a tip that stands for it. A tree drawn in two columns ends a
+ * branch of the first in an arrow or a name, "MANIRAPTORA", and begins the second column
+ * with that clade's root; read, they are two trees, and the tip is the place of the second.
+ * The root takes the tip's place under the tip's parent and the tip is removed. Its name
+ * becomes the node's clade name where the node has none.
+ *
+ * Refused unless the element joined is the root of a tree and the tip belongs to another
+ * tree and hangs from a node.
+ *
+ * @param document - Document updated in place.
+ * @param rootId - Root of the tree to join.
+ * @param tipId - Tip of another tree that stands for it.
+ * @returns Outcome.
+ */
+export function joinAtTip(document: ExtractionDocument, rootId: string, tipId: string): EditResult
+{
+    const root = findNodeById(document, rootId);
+    const tip = findTipById(document, tipId);
+
+    if (root === null || tip === null)
+    {
+        return { ok: false, message: root === null ? `no node ${rootId}` : `no tip ${tipId}`, id: null };
+    }
+
+    if (root.parent !== null)
+    {
+        return { ok: false, message: `${rootId} is not the root of a tree; move it under a node instead`, id: null };
+    }
+
+    const parent = tip.parent === null ? null : findNodeById(document, tip.parent);
+
+    if (parent === null)
+    {
+        return { ok: false, message: `${tipId} hangs from no node`, id: null };
+    }
+
+    if (findRootOf(document, tipId) === rootId)
+    {
+        return { ok: false, message: `${tipId} is a tip of the tree ${rootId} roots; a tree cannot be joined to itself`, id: null };
+    }
+
+    if (root.id === document.root)
+    {
+        document.root = findRootOf(document, tipId);
+    }
+
+    const children = new Array<string>();
+
+    for (const child of parent.children)
+    {
+        children.push(child === tipId ? rootId : child);
+    }
+
+    parent.children = children;
+    root.parent = parent.id;
+    root.attachY = tip.y;
+
+    // The tip's name is the clade's.
+    const name = tip.match !== null && tip.match.accepted ? tip.match.name : tip.label;
+
+    if ((root.name === undefined || root.name === null) && name !== null && name.length > 0)
+    {
+        root.name = name;
+        root.nameLine = tip.textLine;
+    }
+    else
+    {
+        for (const line of document.textLines)
+        {
+            if (line.id === tip.textLine)
+            {
+                line.role = "unassigned";
+            }
+        }
+    }
+
+    const remaining = new Array<Tip>();
+
+    for (const candidate of document.tips)
+    {
+        if (candidate.id !== tipId)
+        {
+            remaining.push(candidate);
+        }
+    }
+
+    document.tips = remaining;
+    sortChildren(document, parent);
+
+    return { ok: true, message: `joined the tree ${rootId} at ${tipId}${root.name === name && name !== null ? `, as ${name}` : ""}`, id: rootId };
 }
 
 /**

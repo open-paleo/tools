@@ -58,7 +58,7 @@ export type InteractionCallbacks = {
      * Called when the user has dropped a tip or node on the node it should hang from.
      *
      * @param selection - What was dragged.
-     * @param parentId - Node it was dropped on.
+     * @param parentId - Node, or tip, it was dropped on.
      */
     onMoveUnder(selection: Selection, parentId: string): void;
 
@@ -340,8 +340,9 @@ export class PointerController
     }
 
     /**
-     * Drops a dragged tip or node on the node under the pointer; a drop elsewhere, or a mere
-     * click, leaves the tree as it was and the element selected.
+     * Drops a dragged tip or node on the node under the pointer, or a tree's root on the tip
+     * that stands for the tree; a drop elsewhere, or a mere click, leaves the tree as it was
+     * and the element selected.
      *
      * @param draft - The move in progress.
      * @param moved - Whether the pointer actually moved.
@@ -355,7 +356,11 @@ export class PointerController
             const radius = 12 / this.canvasView.view.scale;
             const target = hitTest(this.state.extraction, this.state.layers, draft.toX, draft.toY, radius);
 
-            if (target !== null && target.kind === "node" && target.id !== draft.selection.id)
+            // A node may be dropped on a node, to hang from it, or on a tip, where it is the
+            // root of a tree that the tip stands for; a tip only on a node.
+            const droppable = target !== null && (target.kind === "node" || (target.kind === "tip" && draft.selection.kind === "node"));
+
+            if (target !== null && droppable && target.id !== draft.selection.id)
             {
                 this.callbacks.onMoveUnder(draft.selection, target.id);
             }

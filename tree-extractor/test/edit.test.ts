@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { ExtractionDocument } from "../src/core/types.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
-import { addNode, addTip, deleteNode, deleteTip, moveUnder } from "../src/core/edit.ts";
+import { addNode, addTip, deleteNode, deleteTip, findRootOf, joinAtTip, moveUnder } from "../src/core/edit.ts";
 import { assignPixelLengths, findTreeRoots, refreshDisconnectedIssues } from "../src/core/tree.ts";
 import { collectTreeTaxa, formatDocumentAsNewick, formatDocumentTreesAsNewick } from "../src/core/newick.ts";
 import { formatNexus } from "../src/core/nexus.ts";
@@ -153,6 +153,67 @@ test("moveUnder reattaches the root of a disconnected piece", () =>
     assert.equal(result.ok, true);
     assert.equal(formatDocumentAsNewick(document), "(t1,t2,t3,(t8,t9));");
     assert.equal(document.root, "n1");
+});
+
+/**
+ * The flat tree, and a piece of two tips rooted at n9 below it.
+ */
+function createTreeWithPiece(): ExtractionDocument
+{
+    const document = createFlatTree();
+
+    document.nodes.push({ id: "n9", x: 80, y0: 130, y1: 145, attachY: null, parent: null, children: ["t8", "t9"], textLine: null, label: null, source: "traced", age: null });
+    document.tips.push(
+        { id: "t8", x: 150, y: 130, parent: "n9", textLine: null, label: null, match: null, source: "traced", age: null },
+        { id: "t9", x: 150, y: 145, parent: "n9", textLine: null, label: null, match: null, source: "traced", age: null },
+    );
+
+    return document;
+}
+
+test("moveUnder moves the main tree's root into another tree, whose root is then the document's", () =>
+{
+    const document = createTreeWithPiece();
+    const result = moveUnder(document, "n1", "n9");
+
+    assert.ok(result.ok, result.message);
+    assert.equal(document.root, "n9");
+    assert.equal(findRootOf(document, "t1"), "n9");
+    assert.equal(formatDocumentTreesAsNewick(document, { branchLengths: false }).length, 1);
+});
+
+test("joinAtTip puts a tree in the place of the tip that stands for it and keeps the tip's name", () =>
+{
+    const document = createTreeWithPiece();
+
+    document.tips[1].label = "MANIRAPTORA";
+
+    const result = joinAtTip(document, "n9", "t2");
+
+    assert.ok(result.ok, result.message);
+    assert.equal(formatDocumentAsNewick(document, { branchLengths: false }), "(t1,(t8,t9)MANIRAPTORA,t3);");
+    assert.equal(document.tips.length, 4);
+    assert.equal(document.root, "n1");
+});
+
+test("joinAtTip joins the main tree to a tip of the smaller one", () =>
+{
+    const document = createTreeWithPiece();
+    const result = joinAtTip(document, "n1", "t8");
+
+    assert.ok(result.ok, result.message);
+    assert.equal(document.root, "n9");
+    assert.equal(formatDocumentAsNewick(document, { branchLengths: false }), "((t1,t2,t3),t9);");
+});
+
+test("joinAtTip refuses a tip of the same tree, and a node that is no root", () =>
+{
+    const document = createTreeWithPiece();
+
+    assert.equal(joinAtTip(document, "n1", "t2").ok, false);
+    document.nodes[1].parent = "n1";
+    document.nodes[0].children.push("n9");
+    assert.equal(joinAtTip(document, "n9", "t1").ok, false);
 });
 
 test("refreshDisconnectedIssues names the loose pieces that exist now", () =>

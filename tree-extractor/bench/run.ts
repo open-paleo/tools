@@ -11,7 +11,8 @@ import * as url from "node:url";
 import * as tesseract from "tesseract.js";
 
 import type { Box, CladeMark, ExtractionDocument, FigureProfile, LayoutKind, OcrEngine, SupportLabelStyle } from "../src/core/types.ts";
-import { collectConnected } from "../src/core/tree.ts";
+import { collectConnected, findTreeRoots, refreshDisconnectedIssues } from "../src/core/tree.ts";
+import { findRootOf, joinAtTip } from "../src/core/edit.ts";
 import { formatProfile } from "../src/core/profile.ts";
 import { extractTree, formatTimings } from "../src/core/pipeline.ts";
 import { formatDocumentAsNewick, formatDocumentTreesAsNewick } from "../src/core/newick.ts";
@@ -27,6 +28,7 @@ type BenchCase = {
     region?: Box;
     exclude?: Array<Box>;
     lift_ground?: boolean;
+    join_at?: string;
     license?: string;
     attribution?: string;
     profile?: ExpectedProfile;
@@ -423,6 +425,50 @@ for (const caseDir of caseDirs)
         continue;
     }
 
+    // A case whose figure draws one tree in parts is read as a person reads it with the
+    // tool: each part is a tree of the reading, and the second is joined to the first at
+    // the tip that stands for it, as in the viewer. `join_at` in the case names that tip.
+    let joinNote: string | null = null;
+
+    if (benchCase.join_at !== undefined)
+    {
+        const wanted = benchCase.join_at.toLowerCase();
+        const roots = findTreeRoots(document);
+        let place: string | null = null;
+
+        for (const tip of document.tips)
+        {
+            const name = tip.match !== null && tip.match.accepted ? tip.match.name : tip.label;
+
+            if (name !== null && name.toLowerCase() === wanted && tip.parent !== null)
+            {
+                place = tip.id;
+            }
+        }
+
+        let other: string | null = null;
+
+        for (const root of roots)
+        {
+            if (place !== null && other === null && findRootOf(document, place) !== root)
+            {
+                other = root;
+            }
+        }
+
+        if (place === null || other === null)
+        {
+            joinNote = place === null ? `join: no tip named ${benchCase.join_at} was read, so the trees are scored apart` : `join: the reading holds one tree, so nothing was joined at ${benchCase.join_at}`;
+        }
+        else
+        {
+            const result = joinAtTip(document, other, place);
+
+            refreshDisconnectedIssues(document);
+            joinNote = `join: ${result.message}`;
+        }
+    }
+
     const newick = formatDocumentAsNewick(document);
     const caseOut = path.join(outDir, caseName);
     fs.mkdirSync(caseOut, { recursive: true });
@@ -432,6 +478,11 @@ for (const caseDir of caseDirs)
 
     console.log(`== ${caseName}`);
     console.log(`timings: ${formatTimings(document.timings)}`);
+
+    if (joinNote !== null)
+    {
+        console.log(joinNote);
+    }
 
     if (withSteps)
     {

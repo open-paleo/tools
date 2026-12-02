@@ -38,7 +38,7 @@ export const viewerMarkup = `
                 <button id="te-select" class="tool" disabled title="Click to select, drag to pan">Select</button>
                 <button id="te-add-tip" class="tool" disabled title="Click where a branch ends to add a tip there">Add tip</button>
                 <button id="te-add-node" class="tool" disabled title="Drag along a missing vertical connector to add a node">Add node</button>
-                <button id="te-move" class="tool" disabled title="Drag a tip or node onto the node it should hang from">Move</button>
+                <button id="te-move" class="tool" disabled title="Drag a tip or node onto the node it should hang from, or the root of a second tree onto the tip that stands for it">Move</button>
             </div>
             <span class="spacer"></span>
             <div class="tool-row" role="group" aria-label="Edits">

@@ -44,8 +44,10 @@ root, and a tree whose names stand beside pictures and not at its branch ends. E
 were picked for a feature, four for marks for character changes drawn on the branches and
 four for pie charts set on the nodes, and count in no estimate. Over all 303 figures with
 gold trees the pipeline now names 9,607 of 9,960 tips, and 134 figures come out identical.
-Five of the cases are read with a person's help, as the tool is meant to be used on such
-figures: two with areas beside the tree left out, three with their colored ground lifted.
+Six of the cases are read with a person's help, as the tool is meant to be used on such
+figures: two with areas beside the tree left out, three with their colored ground lifted,
+and one, a tree drawn in two columns, with its two trees joined at the tip that stands for
+the second (`join_at` in the case).
 
 **Census** (`npm run bench:census`): 178 tree figures drawn from the Open Paleo corpus
 (`bench/holdout/census.md` gives the sampling), run with the batch runner and not scored
@@ -101,7 +103,7 @@ npm run extract -- extract figure.png --names taxa.txt --out results/ --lift-gro
 
 # Where the image holds several trees, or one drawn in parts, each is written: one to a line
 # in the Newick file, one TREE statement each in the Nexus file, the main tree first. They are
-# not joined, and the QC report says there are several.
+# not joined, and the QC report says there are several. They can be joined in the viewer.
 
 # A folder of figures, each with its own name list beside it (figure.txt next to figure.png),
 # or a shared names.txt in the folder; one summary line per figure
@@ -150,7 +152,8 @@ are editable in place and the Newick updates. Missed or spurious
 elements can be fixed by hand: *Add tip* then click a branch end, *Add node* then drag along the
 missing vertical connector (it takes over the branches it crosses), *Move* then drag a tip or
 node onto the node it should hang from (the parent it leaves collapses if only one child
-remains), and *Delete* removes the selected tip or node, dissolving a node into its parent. A
+remains), or the root of a second tree onto the tip that stands for it in the first, which
+joins the two and keeps the tip's name as the clade's, and *Delete* removes the selected tip or node, dissolving a node into its parent. A
 piece the trace could not connect stays in the results, drawn in red; the quality check that
 names it selects it when clicked, and moving its root onto the right node restores it. Every
 edit can be undone and redone (Ctrl+Z and Ctrl+Shift+Z, or the buttons), back to the extraction.
@@ -230,7 +233,8 @@ under 760 px of its own width the viewer becomes one column, down to 320 px.
 
 Controls are labeled and reachable from the keyboard: an entry in the tip or node list selects
 on focus, Delete, Undo and Redo are buttons and keys, and *Move the selection under* moves the
-selected tip or node to a node chosen from a list. Adding a tip or a node needs a pointer. The
+selected tip or node to a node chosen from a list; for the root of a tree the list begins
+with the tips of the other trees, to join it in the place of one. Adding a tip or a node needs a pointer. The
 browser test checks the page with axe at WCAG 2.2 AA in light and dark.
 
 ## Scope

@@ -6,7 +6,7 @@ import type { ExtractionDocument } from "../core/types.ts";
 import { formatProfile } from "../core/profile.ts";
 import { renderTreeSvg } from "../core/render.ts";
 import type { RenderOptions } from "../core/render.ts";
-import { formatDocumentAsNewick, getNodeDisplayLabel, getTipDisplayName } from "../core/newick.ts";
+import { formatDocumentAsNewick, formatDocumentTreesAsNewick, getNodeDisplayLabel, getTipDisplayName } from "../core/newick.ts";
 import type { Selection } from "./state.ts";
 import { collectConnected } from "./lookup.ts";
 
@@ -123,7 +123,10 @@ export function getRedrawOptions(byLength: boolean): Partial<RenderOptions>
 export function updateNewick(elements: ResultElements, extraction: ExtractionDocument | null): void
 {
     const newick = extraction === null ? null : formatDocumentAsNewick(extraction);
-    elements.newickOutput.value = extraction === null ? "" : (newick ?? "(no tree found)");
+    // Every tree of the reading, one to a line, as the Newick file has them: with the main
+    // tree alone in the box, a second tree could be seen on the figure and nowhere else.
+    const trees = extraction === null ? [] : formatDocumentTreesAsNewick(extraction);
+    elements.newickOutput.value = extraction === null ? "" : (newick === null ? "(no tree found)" : trees.length > 1 ? trees.join("\n") : newick);
     // The markup is the renderer's own, with every label escaped.
     const svg = extraction === null ? null : renderTreeSvg(extraction, { fontSize: 14, rowHeight: 20, ...getRedrawOptions(elements.redrawLengths.checked) });
     elements.redraw.innerHTML = svg ?? "";
