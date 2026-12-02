@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A short tip's branch between two names is kept where the type is large. Each row of
+  text clips branches for a letter's height past its letters, and a clade's name left of a
+  node together with the tip's name right of it covered a branch a letter and a half long
+  from end to end. A row's margin no longer clips a branch that begins in it on a node's
+  line.
 - A specimen number read with a letter wrong is matched to the paper's list. A reading all
   in capitals is a collapsed clade's name and is kept as printed unless the list has it
   exactly; "AQODF 836" for AODF 836 and "ISIR306 C" for ISIR306c were taken for such names

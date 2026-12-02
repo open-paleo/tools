@@ -510,12 +510,21 @@ function measureMaskShare(mask: Mask, box: Box): number
  * @param reachRows - For each text row, the box of its letters widened by a glyph; a piece
  *   in the row's margin that starts or ends beyond it reaches the row from outside.
  * @param knownLines - Ink known for line by its color, which a row does not clip; or null.
+ * @param uprights - Boxes of the uprights found, to tell a branch that leaves a node's line.
+ * @param margin - How far each row was widened past its letters, in pixels; 0 for not at all.
  * @returns Parts of the piece outside every text row.
  */
-function clipToTextRows(box: Box, textRows: Array<Box>, minRun: number, lineArt: Mask, reachRows: Array<Box> | null, knownLines: Mask | null): Array<Box>
+function clipToTextRows(box: Box, textRows: Array<Box>, minRun: number, lineArt: Mask, reachRows: Array<Box> | null, knownLines: Mask | null, uprights: Array<Box> = [], margin = 0): Array<Box>
 {
     const height = box.y1 - box.y0;
     const blocked = new Array<Box>();
+    // Whether the piece begins on an upright: a branch that leaves a node's line.
+    let leaves = false;
+
+    for (const upright of uprights)
+    {
+        leaves = leaves || (upright.x0 <= box.x0 + 2 && upright.x1 >= box.x0 - 2 && upright.y0 <= box.y0 + 2 && upright.y1 >= box.y1 - 2);
+    }
 
     for (let index = 0; index < textRows.length; index++)
     {
@@ -549,6 +558,18 @@ function clipToTextRows(box: Box, textRows: Array<Box>, minRun: number, lineArt:
         // is part of the text, an underline or a serif.
         // A pixel or two of grace: a piece is cut where it leaves the vertical it starts at.
         const fromOutside = box.x0 <= reach.x0 + 2 || box.x1 >= reach.x1 - 2;
+
+        // A row is widened by a glyph past its letters, and that margin clips no branch
+        // that begins in it on a node's line: a clade's name set left of a node ends at the
+        // node's line, and where the type is large its margin covered the whole of a short
+        // tip's branch on the other side (Sen 2025, two sisters on branches a letter and a
+        // half long, letters 39 pixels tall).
+        // The branch is a glyph long at the least and twice as long as tall: a dot on the
+        // node's line or the stub of a mark is a piece that begins there too (Fonseca 2024).
+        if (leaves && margin > 0 && box.x0 >= row.x1 - margin - 2 && box.x1 - box.x0 >= margin && box.x1 - box.x0 >= 2 * height)
+        {
+            continue;
+        }
 
         if (overlap >= 0.5 * height && row.x1 > box.x0 && row.x0 < box.x1 && !(alongEdge && (fromOutside || hasLineAcross(lineArt, box, row, minRun))))
         {
@@ -1491,7 +1512,7 @@ export function extractSegments(
     // least as long as it is thick; text has already been cut away.
     for (const piece of pieces)
     {
-        for (const part of clipToTextRows(piece, textRows, minHorizontalRun, lineArt, reachRows, knownLines))
+        for (const part of clipToTextRows(piece, textRows, minHorizontalRun, lineArt, reachRows, knownLines, verticalBoxes, reachRows === null ? 0 : window))
         {
             if (part.x1 - part.x0 >= part.y1 - part.y0)
             {
