@@ -357,3 +357,60 @@ test("recoverSisterStubTips: a name under a tip's with no upright between them i
     assert.equal(issues.length, 0);
     assert.equal(document.tips.length, 1);
 });
+
+test("recoverStubTips: an orange bar on the foot of a node's line is a mark, and the name close after it gets a tip", () =>
+{
+    const white = [255, 255, 255];
+    const orange = [225, 139, 4];
+    const image = createImage(600, 200, white);
+
+    // The node's line, ending two pixels over the middle of the name's row, a foot four
+    // pixels long, and a bar as pale as paper by its luminance; the name five pixels on.
+    fill(image, 19, 40, 22, 139, black);
+    fill(image, 19, 136, 28, 139, black);
+    fill(image, 28, 130, 80, 150, orange);
+    drawLettering(image, 85, 200, 140);
+
+    const first = createTip("t1", 150, 40, null);
+    const second = createTip("t2", 150, 90, null);
+    const document = createDocument([first, second], [{ id: "l1", box: { x0: 85, y0: 133, x1: 200, y1: 147 }, glyphCount: 12, role: "unassigned", ocr: null }]);
+
+    document.nodes[0].y1 = 125;
+
+    const issues = recoverStubTips(document, image);
+
+    assert.equal(issues.length, 1);
+    assert.equal(document.tips.length, 3);
+    assert.equal(document.tips[2].textLine, "l1");
+    assert.ok(document.tips[2].x >= 78 && document.tips[2].x <= 84, `the tip stands at ${document.tips[2].x}`);
+});
+
+test("recoverStubTips: a stem that ends on an upright with two names on bars beside it is their node", () =>
+{
+    const white = [255, 255, 255];
+    const orange = [225, 139, 4];
+    const image = createImage(600, 200, white);
+
+    // A stem from the root to an upright at 200, and a bar with its name at each end of it.
+    fill(image, 20, 99, 200, 102, black);
+    fill(image, 200, 70, 203, 131, black);
+    fill(image, 203, 62, 300, 80, orange);
+    fill(image, 203, 122, 300, 140, orange);
+    drawLettering(image, 305, 420, 71);
+    drawLettering(image, 305, 420, 131);
+
+    const stem = createTip("t1", 200, 100, null);
+    const other = createTip("t2", 150, 40, null);
+    const document = createDocument([other, stem], [
+        { id: "l1", box: { x0: 305, y0: 64, x1: 420, y1: 78 }, glyphCount: 12, role: "unassigned", ocr: null },
+        { id: "l2", box: { x0: 305, y0: 124, x1: 420, y1: 138 }, glyphCount: 12, role: "unassigned", ocr: null },
+    ]);
+
+    document.verticals.push({ id: "v9", orientation: "vertical", box: { x0: 200, y0: 70, x1: 203, y1: 131 } });
+    recoverStubTips(document, image);
+
+    assert.equal(document.nodes.length, 2);
+    assert.deepEqual(document.nodes[0].children, ["t2", document.nodes[1].id]);
+    assert.equal(document.nodes[1].children.length, 2);
+    assert.equal(document.tips.length, 3);
+});

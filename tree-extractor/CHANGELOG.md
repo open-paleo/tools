@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A tip whose range bar begins at its node's line is read in four more cases
+  (`stub-tips-recovered`): the bar is a strong color as pale as paper by its luminance,
+  orange or yellow; the node's line ends on the bar's upper or lower part, short of the
+  name's middle, or the bar hangs on a second upright a few pixels right of it; the name
+  begins closer after the bar than the gaps passed within a mark; and both children of a
+  node are such bars, so that the node had no branch and its stem ended as a tip with no
+  name.
 - Two trees of a reading can be joined in the viewer. In *Move*, the root of one tree
   dropped on a tip of another takes the tip's place, and the tip's name becomes the
   clade's: a tree drawn in two columns, where one column ends in a branch named for the

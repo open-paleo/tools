@@ -3,7 +3,7 @@
  * the end of its branch to its name; a bar near the ground's tone leaves the two apart.
  */
 
-import type { ExtractionDocument, QcIssue, RgbaImage, TextLine, Tip, TreeNode } from "./types.ts";
+import type { ExtractionDocument, QcIssue, RgbaImage, Segment, TextLine, Tip, TreeNode } from "./types.ts";
 import { createId } from "./edit.ts";
 
 /**
@@ -164,6 +164,11 @@ export function carryTipsThroughBars(document: ExtractionDocument, image: RgbaIm
 const stubDarkest = 128;
 
 /**
+ * Least spread between a pixel's channels for it to be a mark by its color alone.
+ */
+const stubColored = 100;
+
+/**
  * Gives a tip to a name that stands beside a node's upright with only the mark of its
  * range between: a dash and a small bar run together, too short for a branch and taken for
  * lettering, a hollow box, or a bar that leaves the upright itself (Tortosa 2014: Elaphrosaurus,
@@ -187,11 +192,36 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
     const thickness = Math.max(1, Math.round(document.profile.lineThickness));
     let made = 0;
 
+    // The node of an identifier.
+    function findNode(id: string): TreeNode | undefined
+    {
+        for (const node of document.nodes)
+        {
+            if (node.id === id)
+            {
+                return node;
+            }
+        }
+
+        return undefined;
+    }
+
     function isInk(x: number, y: number): boolean
     {
-        const offset = 4 * (y * width + x);
+        if (x < 0 || y < 0 || x >= width || y >= height)
+        {
+            return false;
+        }
 
-        return x >= 0 && y >= 0 && x < width && y < height && 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < stubDarkest;
+        const offset = 4 * (y * width + x);
+        const red = data[offset];
+        const green = data[offset + 1];
+        const blue = data[offset + 2];
+
+        // Dark, or a strong color: the bar of a range may be orange or yellow, as pale as
+        // paper by its luminance and as much a mark as a black one (Diez Diaz 2025, five
+        // tips on orange bars that hang on their nodes' lines).
+        return 0.299 * red + 0.587 * green + 0.114 * blue < stubDarkest || Math.max(red, green, blue) - Math.min(red, green, blue) >= stubColored;
     }
 
     function isInkNear(x: number, y: number): boolean
@@ -263,7 +293,18 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
     // Where the mark that leaves an upright at a height ends, or -1 when there is none.
     // Its dash may stand a little off the upright and off the block: gaps under half a
     // glyph are passed, which is less than the space before the name.
-    function findMarkEnd(upright: number, y: number): number
+    function findMarkEnd(upright: number, y: number, rowStart: number): number
+    {
+        const whole = measureMark(upright, y, width);
+
+        // Read as it stands first. Failing that, stopped where the name's row begins: a
+        // name set five pixels after its bar is closer than the gaps passed within a mark,
+        // and the mark ran on into its letters (Gonzalez Riga 2018).
+        return whole >= 0 ? whole : measureMark(upright, y, rowStart);
+    }
+
+    // The same, with the mark stopped at a column: the width of the image for none.
+    function measureMark(upright: number, y: number, stop: number): number
     {
         const widest = Math.floor(0.4 * glyph);
         let start = upright + thickness + 1;
@@ -276,10 +317,63 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
         let end = start;
         let blank = 0;
 
-        for (let x = start; x < width && blank <= widest; x++)
+        // A stop is used when it lies a glyph or more past the mark's start.
+        const limit = stop < width && stop >= start + glyph ? stop : width;
+
+        if (stop < width && limit === width)
+        {
+            return -1;
+        }
+
+        for (let x = start; x < limit && blank <= widest; x++)
         {
             blank = isInkNear(x, y) ? 0 : blank + 1;
             end = blank === 0 ? x + 1 : end;
+        }
+
+        // Stopped there, the mark must have ended before the name: two pixels of ground at
+        // the least between them. Ink that runs right up to a row is under the row or part
+        // of it, a band of color behind a clade's name or a line a support value sits on
+        // (Poole 2022, a support value and a clade's name each given a tip without this).
+        if (limit < width && end > limit - 2)
+        {
+            return -1;
+        }
+
+        // And it must end in a bar: for a glyph and a half before its end, half a glyph
+        // tall at every column with its upper edge level. The end of a slanted branch
+        // stops before a name as well, as thick by its height and not level, and so does
+        // a dash (Sues 2016, a name given to the node its neighbor's branch leaves).
+        if (limit < width)
+        {
+            const from = Math.round(end - 1.5 * glyph);
+            let highest = Infinity;
+            let lowest = -Infinity;
+
+            if (from < start)
+            {
+                return -1;
+            }
+
+            for (let x = from; x < end - 2; x++)
+            {
+                if (2 * measureColumn(x, y) < glyph)
+                {
+                    return -1;
+                }
+
+                let top = y;
+
+                while (top > 0 && isInk(x, top - 1))
+                {
+                    top--;
+                }
+
+                highest = Math.min(highest, top);
+                lowest = Math.max(lowest, top);
+            }
+
+            return lowest - highest <= 2 ? end : -1;
         }
 
         // Or the mark is an outlined box, the range of a tip drawn hollow: past the ink a
@@ -330,15 +424,105 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
             return false;
         }
 
-        for (let at = Math.min(y, Math.round(node.y0)); at <= Math.max(y, Math.round(node.y1)); at++)
+        // Past the upright's end the ink must run on in one column: the upright's own, or
+        // that of a second upright a few pixels right of it, the next step of a ladder
+        // with the bar on its foot. The last half glyph before the height need not be
+        // ink: the upright ends on the bar's upper or lower part, short of its middle
+        // (Diez Diaz 2025, where one such upright ends two pixels short).
+        const from = y < node.y0 ? Math.ceil(y + 0.5 * glyph) : Math.round(node.y1) + thickness + 1;
+        const to = y < node.y0 ? Math.round(node.y0) - thickness - 1 : Math.floor(y - 0.5 * glyph);
+
+        // Within the upright's own span, or a line's thickness past it, nothing is asked.
+        if (y >= node.y0 - thickness && y <= node.y1 + thickness)
         {
-            if ((at < node.y0 - thickness || at > node.y1 + thickness) && !isInk(x, at) && !isInk(x - 1, at) && !isInk(x + 1, at))
+            return true;
+        }
+
+        // Past it, some ink must run on, three rows of it at the least: a name half a glyph beyond
+        // an upright's end with nothing between is no child of it (Sanchez-Fenollosa 2026).
+        const last = Math.max(from + 2, to);
+
+        for (let column = x - 1; column <= x + 0.6 * glyph; column++)
+        {
+            let whole = true;
+
+            for (let at = from; whole && at <= last; at++)
             {
-                return false;
+                // An upright: ink a few pixels broad with ground after it. The near edge
+                // of the bar itself is ink at every row too, and runs on for the bar's
+                // length (Sanchez-Fenollosa 2026, a name given to the node over its own).
+                whole = (isInk(column, at) || isInk(column + 1, at)) && !isInk(column + 2 * thickness + 4, at) && !isInk(column + 2 * thickness + 5, at);
+            }
+
+            if (whole)
+            {
+                return true;
             }
         }
 
-        return true;
+        return false;
+    }
+
+    // A node whose every child is such a mark has no branch leaving it, and is no node of
+    // the trace: its stem ends on its upright as a tip with no name. Where two names or
+    // more stand beside that upright with their marks, the tip is made the node (Gonzalez
+    // Riga 2018, two orange bars on one upright).
+    const promoted = new Map<TreeNode, Tip>();
+
+    for (const tip of [...document.tips])
+    {
+        const parent = tip.parent === null ? undefined : findNode(tip.parent);
+
+        if (tip.textLine !== null || parent === undefined)
+        {
+            continue;
+        }
+
+        let upright: Segment | null = null;
+
+        for (const vertical of document.verticals)
+        {
+            const { box } = vertical;
+            const stands = tip.x >= box.x0 - 2 && tip.x <= box.x1 + 2 && tip.y >= box.y0 - thickness && tip.y <= box.y1 + thickness && box.y1 - box.y0 >= glyph;
+
+            upright = stands && (upright === null || box.y1 - box.y0 > upright.box.y1 - upright.box.y0) ? vertical : upright;
+        }
+
+        if (upright === null)
+        {
+            continue;
+        }
+
+        const x = Math.round((upright.box.x0 + upright.box.x1) / 2);
+        let names = 0;
+
+        for (const row of document.textLines)
+        {
+            const middle = Math.round((row.box.y0 + row.box.y1) / 2);
+
+            if (row.role !== "unassigned" || row.glyphCount < 4 || row.frame !== undefined || middle < upright.box.y0 - 0.5 * glyph || middle > upright.box.y1 + 0.5 * glyph)
+            {
+                continue;
+            }
+
+            const end = findMarkEnd(x, middle, row.box.x0);
+
+            // A bar of some length, two glyphs or more: a dash before a name is found on
+            // any upright that lettering stands beside.
+            names += end >= x + 2 * glyph && end >= row.box.x0 - 2 * glyph && end <= row.box.x1 - 2 * glyph && end <= row.box.x0 + 12 * glyph ? 1 : 0;
+        }
+
+        if (names < 2)
+        {
+            continue;
+        }
+
+        const node: TreeNode = { id: createId(document, "n"), x, y0: upright.box.y0, y1: upright.box.y1, attachY: tip.y, parent: parent.id, children: [], textLine: null, label: null, source: "traced", age: null };
+
+        parent.children[parent.children.indexOf(tip.id)] = node.id;
+        document.nodes.push(node);
+        document.tips.splice(document.tips.indexOf(tip), 1);
+        promoted.set(node, tip);
     }
 
     for (const row of document.textLines)
@@ -362,7 +546,7 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
                 continue;
             }
 
-            const end = findMarkEnd(Math.round(node.x), middle);
+            const end = findMarkEnd(Math.round(node.x), middle, row.box.x0);
 
             // The mark ends where the name begins, or is the first of the row.
             if (end < 0 || end < row.box.x0 - 2 * glyph || end > row.box.x1 - 2 * glyph || end > row.box.x0 + 12 * glyph)
@@ -400,6 +584,31 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
             continue;
         }
 
+        // A branch may end at the name already, its tip left without it: the end of a
+        // thick branch stands at its upper edge, most of a glyph over the name's middle
+        // (Sues 2016, a branch as thick as a bar). That tip takes the name, and no second
+        // one is made beside it.
+        let standing: Tip | null = null;
+        let several = false;
+
+        for (const candidate of document.tips)
+        {
+            if (candidate.textLine === null && candidate.parent !== null && candidate.x >= row.box.x0 - 2 * glyph && candidate.x <= row.box.x0 + 0.5 * glyph && candidate.y >= row.box.y0 - 0.5 * glyph && candidate.y <= row.box.y1 + 0.5 * glyph)
+            {
+                several = standing !== null;
+                standing = candidate;
+            }
+        }
+
+        if (standing !== null && !several)
+        {
+            standing.textLine = row.id;
+            row.role = "tip";
+            made++;
+
+            continue;
+        }
+
         const tip: Tip = { id: createId(document, "t"), x: bestEnd, y: middle, parent: best.id, textLine: row.id, label: null, match: null, source: "traced", age: null };
 
         document.tips.push(tip);
@@ -418,7 +627,14 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
             {
                 let y = middle;
 
-                while (isInkNear(x, middle) && y > 0 && y < height - 1 && Math.abs(y - middle) <= 6 * glyph && isInk(x, y + way))
+                // The upright may end on the bar's upper or lower part, short of its
+                // middle: it is looked for up to half a glyph off, and followed from there.
+                while (!isInkNear(x, y) && Math.abs(y - middle) < 0.5 * glyph && y > 1 && y < height - 2)
+                {
+                    y += way;
+                }
+
+                while (isInkNear(x, y) && y > 0 && y < height - 1 && Math.abs(y - middle) <= 6 * glyph && isInk(x, y + way))
                 {
                     y += way;
                 }
@@ -480,6 +696,53 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
         sister.parent = node.id;
         tip.parent = node.id;
         document.nodes.push(node);
+    }
+
+    // A node made above that got fewer than two tips is the tip it was.
+    for (const [node, tip] of promoted)
+    {
+        if (node.children.length >= 2)
+        {
+            continue;
+        }
+
+        const parent = node.parent === null ? undefined : findNode(node.parent);
+
+        for (const child of node.children)
+        {
+            for (const candidate of document.tips)
+            {
+                if (candidate.id === child)
+                {
+                    for (const row of document.textLines)
+                    {
+                        row.role = row.id === candidate.textLine ? "unassigned" : row.role;
+                    }
+                }
+            }
+        }
+
+        made -= node.children.length;
+
+        const kept = new Array<Tip>();
+
+        for (const candidate of document.tips)
+        {
+            if (!node.children.includes(candidate.id))
+            {
+                kept.push(candidate);
+            }
+        }
+
+        document.tips = kept;
+        document.nodes.splice(document.nodes.indexOf(node), 1);
+
+        if (parent !== undefined)
+        {
+            parent.children[parent.children.indexOf(node.id)] = tip.id;
+        }
+
+        document.tips.push(tip);
     }
 
     if (made === 0)
