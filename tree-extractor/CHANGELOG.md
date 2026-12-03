@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Benchmark: a tip's name is taken as the gold tree's when the two have the same letters
+  and digits and differ in spaces or punctuation alone ("IGM 100 44" for "IGM 100/44"),
+  and each such name is printed. A reading that was right had counted as missing in the
+  table of cases, though not in the tally by cause. With name lists nothing changes;
+  without them 158 names and eight identical figures are no longer turned down.
 - Without a name list, a tip whose genus the known taxa hold and whose species they do not
   keeps its species as read also where more is printed after the species: a region, a note
   in brackets or a specimen's number, which stays as read too. Such tips had been written

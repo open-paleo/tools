@@ -16,10 +16,109 @@ import { findRootOf, joinAtTip } from "../src/core/edit.ts";
 import { formatProfile } from "../src/core/profile.ts";
 import { extractTree, formatTimings } from "../src/core/pipeline.ts";
 import { formatDocumentAsNewick, formatDocumentTreesAsNewick } from "../src/core/newick.ts";
+import type { ParsedNode } from "../src/core/newick.ts";
 import { extractFirstTreeFromNexus, parseNewick } from "../src/core/newick.ts";
-import { compareTrees } from "../src/core/compare.ts";
+import { collectLeafLabels, compareTrees } from "../src/core/compare.ts";
 import { createTesseractOcr } from "../src/ocr/tesseract.ts";
 import { loadImage, writeOverlay } from "../src/cli/image.ts";
+
+/**
+ * A tree with the names that were taken as the gold tree's.
+ */
+type AlignedTree = {
+    /**
+     * The tree, its leaves renamed where they matched.
+     */
+    tree: ParsedNode;
+
+    /**
+     * What was renamed, as "read -> gold".
+     */
+    renamed: Array<string>;
+};
+
+/**
+ * Reduces a name to its letters and digits, in the case it has: "IGM 100/44" and
+ * "IGM 100 44" are one name, and so are "Rhabdodon sp" and "Rhabdodon sp.".
+ *
+ * @param name - A name.
+ * @returns Its letters and digits.
+ */
+function createNameKey(name: string): string
+{
+    return name.replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/**
+ * Collects the gold tree's names by their letters and digits. A key that two gold names
+ * share stands for neither.
+ *
+ * @param gold - The gold tree.
+ * @returns Gold name by key.
+ */
+function collectNameKeys(gold: ParsedNode): Map<string, string>
+{
+    const keys = new Map<string, string>();
+    const shared = new Set<string>();
+
+    for (const label of collectLeafLabels(gold))
+    {
+        const key = createNameKey(label);
+
+        if (keys.has(key) && keys.get(key) !== label)
+        {
+            shared.add(key);
+        }
+
+        keys.set(key, label);
+    }
+
+    for (const key of shared)
+    {
+        keys.delete(key);
+    }
+
+    return keys;
+}
+
+/**
+ * Renames the leaves of a tree read that differ from a gold name in spaces or punctuation
+ * alone to that name, so that a tip read right is not scored as missing for a full stop.
+ * A gold name the tree holds already, letter for letter, is left to that leaf.
+ *
+ * @param tree - The tree read; changed in place.
+ * @param goldKeys - Gold name by key.
+ * @returns The tree and what was renamed.
+ */
+function alignLeafNames(tree: ParsedNode, goldKeys: Map<string, string>): AlignedTree
+{
+    const held = new Set(collectLeafLabels(tree));
+    const renamed = new Array<string>();
+    const pending = [tree];
+
+    while (pending.length > 0)
+    {
+        const node = pending.pop() as ParsedNode;
+
+        pending.push(...node.children);
+
+        if (node.children.length > 0 || node.label === null)
+        {
+            continue;
+        }
+
+        const gold = goldKeys.get(createNameKey(node.label));
+
+        if (gold !== undefined && gold !== node.label && !held.has(gold))
+        {
+            renamed.push(`${node.label} -> ${gold}`);
+            held.add(gold);
+            node.label = gold;
+        }
+    }
+
+    return { tree, renamed };
+}
 
 type BenchCase = {
     image: string;
@@ -547,18 +646,27 @@ for (const caseDir of caseDirs)
 
     // A reading may hold several trees, and the gold tree is one of them: the tree scored
     // is the one that shares most names with it, the main tree where none shares more.
-    let comparison = compareTrees(goldTree, parseNewick(newick));
+    const goldKeys = collectNameKeys(goldTree);
+    let aligned = alignLeafNames(parseNewick(newick), goldKeys);
+    let comparison = compareTrees(goldTree, aligned.tree);
     const trees = formatDocumentTreesAsNewick(document);
 
     for (let index = 1; index < trees.length; index++)
     {
-        const other = compareTrees(goldTree, parseNewick(trees[index]));
+        const candidate = alignLeafNames(parseNewick(trees[index]), goldKeys);
+        const other = compareTrees(goldTree, candidate.tree);
 
         if (other.sharedLeaves.length > comparison.sharedLeaves.length)
         {
             comparison = other;
+            aligned = candidate;
             console.log(`scored: tree ${index + 1} of ${trees.length}, which shares more names with the gold tree than the main tree`);
         }
+    }
+
+    if (aligned.renamed.length > 0)
+    {
+        console.log(`names taken as the gold tree's, differing in spaces or punctuation alone: ${aligned.renamed.join(", ")}`);
     }
 
     const profileCheck = benchCase.profile === undefined ? null : checkProfile(benchCase.profile, document.profile);
