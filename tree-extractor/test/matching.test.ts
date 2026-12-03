@@ -222,3 +222,21 @@ test("a species the known taxa do not hold stays as read, with what the figure p
     assert.equal(chooseMatch("Zalmoxes oul", [], known)?.name, "Zalmoxes");
     assert.equal(chooseMatch("Zalmoxes shqiperorum J", [], known)?.name, "Zalmoxes shqiperorum");
 });
+
+// cspell:disable
+test("a known name is taken for a read that lost its capital or differs in look-alike letters", () =>
+{
+    const known = ["Buitreraptor", "Guaibasaurus", "Indosaurus", "Isanosaurus", "Agilisaurus", "Coelophysis"];
+
+    assert.equal(chooseMatch("uitreraptor", [], known)?.name, "Buitreraptor");
+    assert.equal(chooseMatch("uitreraptor", [], known)?.accepted, true);
+    assert.equal(chooseMatch("Gualbasaurus", [], known)?.name, "Guaibasaurus");
+    assert.equal(chooseMatch("Gualbasaurus", [], known)?.accepted, true);
+    assert.equal(chooseMatch("Indosanrus", [], known)?.accepted, true);
+
+    // A name read right that is a letter from another taxon's is not mended into it.
+    assert.equal(chooseMatch("Pisanosaurus", [], known)?.accepted ?? false, false);
+    assert.equal(chooseMatch("Asilisaurus", [], known)?.accepted ?? false, false);
+    assert.equal(chooseMatch("Eucoelophysis", [], known)?.accepted ?? false, false);
+});
+// cspell:enable

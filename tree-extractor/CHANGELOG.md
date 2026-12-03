@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Without a name list, a read below the bar for the known taxa is still taken for a known
+  name in two cases where the way it differs is how the engine misreads: the read begins
+  with a small letter and is the name without its capital, or it differs from the name
+  only in letters the engine takes for one another (l and i, n and u, "rn" and m). A name
+  read right that is a letter from another taxon's is left as read, as before.
 - Benchmark: a tip's name is taken as the gold tree's when the two have the same letters
   and digits and differ in spaces or punctuation alone ("IGM 100 44" for "IGM 100/44"),
   and each such name is printed. A reading that was right had counted as missing in the

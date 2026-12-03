@@ -300,6 +300,80 @@ export function matchName(text: string, names: Array<string>): NameMatch | null
     };
 }
 
+// The examples below are misreadings and names of taxa. cspell:disable
+/**
+ * Whether a read is a name without its first letter: it begins with a small letter and is
+ * the rest of the name, to a letter. The capital of a name stands against the end of its
+ * branch and is the letter most often lost ("uitreraptor", "imaysaurus"); no name begins
+ * with a small letter, so the read is no other taxon's.
+ *
+ * @param read - Text as read.
+ * @param name - A known name.
+ * @returns True when the read is the name with its capital gone.
+ */
+export function isMissingCapital(read: string, name: string): boolean
+{
+    const text = normalizeName(read);
+    const rest = normalizeName(name).slice(1);
+
+    return /^\p{Ll}/u.test(read.trim()) && text.length >= 5 && computeLevenshtein(text, rest) <= 1;
+}
+
+/**
+ * Letters the engine takes for one another, by group.
+ */
+const lookalikeGroups = ["il1jt", "unv", "ce", "ao", "hnb", "bd", "gqy", "fp", "rt", "vy", "sz5"];
+
+/**
+ * Whether a read differs from a name only in letters the engine takes for one another: as
+ * long as the name once "rn" is read as "m", with every letter that differs a look-alike
+ * of the one in its place, and two such letters at the most or one in five ("Gualbasaurus"
+ * for Guaibasaurus, "Indosanrus" for Indosaurus). Two taxa whose names are a letter apart
+ * differ by a letter added, dropped or unlike ("Pisanosaurus" and "Isanosaurus",
+ * "Asilisaurus" and "Agilisaurus"), and a read of one is not mended into the other.
+ *
+ * @param read - Text as read.
+ * @param name - A known name.
+ * @returns True when look-alike letters alone separate them.
+ */
+export function differsByLookalikes(read: string, name: string): boolean
+{
+    const text = normalizeName(read).replace(/rn/g, "m");
+    const known = normalizeName(name).replace(/rn/g, "m");
+
+    if (text.length !== known.length || text === known)
+    {
+        return false;
+    }
+
+    let different = 0;
+
+    for (let index = 0; index < text.length; index++)
+    {
+        if (text[index] === known[index])
+        {
+            continue;
+        }
+
+        let alike = false;
+
+        for (const group of lookalikeGroups)
+        {
+            alike = alike || (group.includes(text[index]) && group.includes(known[index]));
+        }
+
+        if (!alike)
+        {
+            return false;
+        }
+
+        different++;
+    }
+
+    return different <= Math.max(2, Math.floor(text.length / 5));
+}
+// cspell:enable
+
 /**
  * Matches OCR output against the known taxa of the whole data set, as a second tier after the
  * paper's own list. The list is large and full of near neighbors, so the bar is higher: the
@@ -307,9 +381,13 @@ export function matchName(text: string, names: Array<string>): NameMatch | null
  *
  * @param text - Raw OCR text.
  * @param knownNames - Known taxon names.
+ * @param mendMisreads - Whether to take a name below the bar where the read differs from it
+ *   as the engine misreads. For reading with no list of the paper's: with one, a tip left
+ *   unmatched is paired with the names left over, and a known name taken here that the list
+ *   does not hold cost a name on two figures.
  * @returns The best match with acceptance decided, or null when the list is empty.
  */
-export function matchKnownName(text: string, knownNames: Array<string>): NameMatch | null
+export function matchKnownName(text: string, knownNames: Array<string>, mendMisreads = false): NameMatch | null
 {
     // A binomial read is matched among binomials and a one-word read among genera, so that a
     // species never has its own genus as runner-up (every binomial scores well against its
@@ -344,7 +422,12 @@ export function matchKnownName(text: string, knownNames: Array<string>): NameMat
 
         const exact = match.similarity >= 0.98;
         const close = match.similarity >= 0.85 && match.margin >= 0.1;
-        const known: NameMatch = { name: match.name, similarity: match.similarity, margin: match.margin, accepted: exact || close, source: "known" };
+        // Below that bar a name is taken only where the way it differs is how the engine
+        // misreads, and not how one taxon's name differs from another's. A genus is
+        // compared with the read's first word.
+        const read = pool === genera ? text.trim().split(/\s+/)[0] : text.trim();
+        const misread = mendMisreads && match.similarity >= 0.7 && (isMissingCapital(read, match.name) || differsByLookalikes(read, match.name));
+        const known: NameMatch = { name: match.name, similarity: match.similarity, margin: match.margin, accepted: exact || close || misread, source: "known" };
 
         if (known.accepted)
         {

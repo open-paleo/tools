@@ -461,7 +461,7 @@ export function chooseMatch(label: string | null, names: Array<string>, knownNam
         return own;
     }
 
-    const known = knownNames.length === 0 ? null : matchKnownName(label, knownNames);
+    const known = knownNames.length === 0 ? null : matchKnownName(label, knownNames, names.length === 0);
 
     if (known !== null && known.accepted)
     {
