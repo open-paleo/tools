@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Four faults on a tree with lines thick for its type, all on one figure. A second tip
+  recovered at the corner of another tip's branch is paired with the tip whose branch
+  begins at that corner, and not with one a row below whose branch passes under it. With
+  the paper's list, a word of m's or w's read before a name, the end of the thick branch, is
+  set aside in matching, and a two-letter name read with a small L for its i is matched. A
+  nameless tip beside a row of two letters is paired with it where the list holds a name
+  that short. A short tip whose row read as strokes only is dropped.
 - Two nodes drawn one above the other in one column stay two where the branches at their
   facing ends are not among the lines found: a branch a letter or two long is clipped
   away by the margin of its own name, or goes with the name's lettering, and the two

@@ -264,11 +264,28 @@ export function matchName(text: string, names: Array<string>): NameMatch | null
     let bestScore = -1;
     let secondScore = -1;
     const folded = foldLookalikes(target);
+    // The end of a thick branch read with the name comes out as a word of m's and w's before
+    // it, which no name begins with (Cau 2018: "mm" before a name, on a line 8 pixels
+    // thick beside letters 17 tall).
+    const lead = /^[mw]{1,3} (.+)$/.exec(target);
+    const bare = lead === null ? null : lead[1];
+    // A name of two letters read with its i as a small L or a 1, which is half of it.
+    const pair = target.length === 2 ? target.replace(/[l1]/g, "i") : null;
 
     for (const name of names)
     {
         const normalized = normalizeName(name);
         let score = scoreName(target, normalized);
+
+        if (bare !== null)
+        {
+            score = Math.max(score, scoreName(bare, normalized));
+        }
+
+        if (pair !== null && pair !== target && pair === normalized)
+        {
+            score = Math.max(score, 1 - lookalikePenalty);
+        }
 
         // A read with a letter the engine confuses is also compared with those letters made
         // alike on both sides, a little below a match that needed no such help.

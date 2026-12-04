@@ -20,7 +20,7 @@ import { applyHysteresis, closeMask, invertMask, compareNumbers, convertToGray, 
 import { detectTextLines } from "./text-lines.ts";
 import { dropCrossedRules, drawHollowBars, mergeHollowBars, dropCrossingStrokes, dropInsets, partAtCrossings, squareRoundedCorners, extractSegments, findMarkerStubs, findShortConnectors, splitJoggedVerticals, trimBranchesAtCorners, findBarBranches, drawRingNodes } from "./segments.ts";
 import { traceRectangularTree } from "./tracer.ts";
-import { assignLabels, readLabels, isCladeName, isHigherTaxonName, restoreCladeNames } from "./labels.ts";
+import { assignLabels, pairShortNames, readLabels, isCladeName, isHigherTaxonName, restoreCladeNames } from "./labels.ts";
 import { getTipDisplayName } from "./newick.ts";
 import { assignBoxedNames } from "./clade-boxes.ts";
 import { assessReading } from "./assess.ts";
@@ -1425,7 +1425,16 @@ function removeNumericDebrisTips(document: ExtractionDocument, maxLength: number
 {
     for (const tip of document.tips)
     {
-        if (tip.label === null)
+        // A row read as nothing but strokes, with no letter or digit in it, is line art that
+        // was taken for a row: the upright and branch ends of a pair of tips (Cau 2018, "|").
+        let strokes = false;
+
+        for (const line of document.textLines)
+        {
+            strokes = strokes || (tip.label === null && line.id === tip.textLine && line.ocr !== null && line.ocr.text.trim() !== "" && !/[\p{L}\p{N}]/u.test(line.ocr.text));
+        }
+
+        if (tip.label === null && !strokes)
         {
             continue;
         }
@@ -1433,8 +1442,8 @@ function removeNumericDebrisTips(document: ExtractionDocument, maxLength: number
         // A number that is a name of the paper's list is a name: the tips of a tree of
         // specimens are catalog numbers (Penkalski 2018, "813" on a branch two letters long).
         const listed = tip.match !== null && tip.match.accepted && tip.match.source === "list";
-        const numeric = !listed && /^[0-9./]+$/.test(tip.label);
-        const scrap = tip.label.length <= 3 && (tip.match === null || !tip.match.accepted);
+        const numeric = !listed && tip.label !== null && /^[0-9./]+$/.test(tip.label);
+        const scrap = strokes || (tip.label !== null && tip.label.length <= 3 && (tip.match === null || !tip.match.accepted));
 
         if (!numeric && !scrap)
         {
@@ -3840,6 +3849,8 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // And one that took in its tip's node and branch begins after the tip.
     document.qc.push(...cutRowsAtOwnBranches(document, textInk));
     assignLabels(document);
+    // A name of two letters, where the paper's list holds one.
+    pairShortNames(document, names);
 
     // A range bar too pale to be ink stands between a branch's end and its name.
     if (slantedTrace === null)

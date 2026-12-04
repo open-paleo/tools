@@ -240,3 +240,25 @@ test("a known name is taken for a read that lost its capital or differs in look-
     assert.equal(chooseMatch("Eucoelophysis", [], known)?.accepted ?? false, false);
 });
 // cspell:enable
+
+// The reads below are misreadings. cspell:disable
+test("matchName: a word of m's before a name, the end of a thick branch, is set aside", () =>
+{
+    const list = ["Neovenator", "Teleocrater", "Tawa", "Yi", "Yixianornis"];
+    const match = matchName("mm \\leovenator", list);
+
+    assert.equal(match?.name, "Neovenator");
+    assert.equal(match?.accepted, true);
+    assert.equal(matchName("mm Tawa", list)?.similarity, 1);
+});
+
+test("matchName: a name of two letters read with a small L for its i is that name", () =>
+{
+    const list = ["Neovenator", "Tawa", "Yi", "Yixianornis"];
+    const match = matchName("Yl", list);
+
+    assert.equal(match?.name, "Yi");
+    assert.equal(match?.accepted, true);
+    assert.equal(matchName("Yl", ["Neovenator", "Tawa", "Yixianornis"])?.accepted, false);
+});
+// cspell:enable

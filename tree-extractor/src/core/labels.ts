@@ -32,6 +32,62 @@ type Pairing = {
 };
 
 /**
+ * Pairs a tip left without a name with a row of two letters at its end, where the paper's
+ * list holds a name that short. Such a row is otherwise no label: a support value is two
+ * glyphs as well. Without it the tip is dropped as debris (Cau 2018, Yi).
+ *
+ * @param document - Extraction document, after labels were assigned; changed in place.
+ * @param names - The paper's name list.
+ * @returns The number of tips paired.
+ */
+export function pairShortNames(document: ExtractionDocument, names: Array<string>): number
+{
+    const glyph = document.glyphHeight;
+    let short = false;
+    let paired = 0;
+
+    for (const name of names)
+    {
+        short = short || name.trim().length === 2;
+    }
+
+    if (!short)
+    {
+        return 0;
+    }
+
+    for (const tip of document.tips)
+    {
+        if (tip.textLine !== null || tip.parent === null)
+        {
+            continue;
+        }
+
+        let best: TextLine | null = null;
+
+        for (const row of document.textLines)
+        {
+            const middle = (row.box.y0 + row.box.y1) / 2;
+            const gap = row.box.x0 - tip.x;
+
+            if (row.role === "unassigned" && row.frame === undefined && row.glyphCount === 2 && row.box.x1 - row.box.x0 >= glyph && Math.abs(middle - tip.y) <= 0.5 * glyph && gap >= -0.25 * glyph && gap <= 1.5 * glyph && (best === null || row.box.x0 < best.box.x0))
+            {
+                best = row;
+            }
+        }
+
+        if (best !== null)
+        {
+            tip.textLine = best.id;
+            best.role = "tip";
+            paired++;
+        }
+    }
+
+    return paired;
+}
+
+/**
  * Tells whether a text line is big enough to be a tip label: several glyphs, or a couple of
  * word-sized components.
  *

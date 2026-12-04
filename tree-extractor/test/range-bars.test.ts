@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../src/core/types.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
 import type { Mask } from "../src/core/types.ts";
+import { pairShortNames } from "../src/core/labels.ts";
 import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
@@ -543,4 +544,16 @@ test("cutRowsAtOwnBranches: a row with letters over the branch is left whole", (
 
     assert.equal(cutRowsAtOwnBranches(document, ink).length, 0);
     assert.equal(document.textLines[0].box.x0, 60);
+});
+
+test("pairShortNames: a row of two letters names the tip at its start when the list has such a name", () =>
+{
+    const row: TextLine = { id: "l1", box: { x0: 190, y0: 92, x1: 214, y1: 106 }, glyphCount: 2, role: "unassigned", ocr: null };
+    const document = createDocument([createTip("t1", 180, 100, null)], [row]);
+
+    assert.equal(pairShortNames(document, ["Tawa", "Mei"]), 0);
+    assert.equal(document.tips[0].textLine, null);
+    assert.equal(pairShortNames(document, ["Tawa", "Yi"]), 1);
+    assert.equal(document.tips[0].textLine, "l1");
+    assert.equal(row.role, "tip");
 });

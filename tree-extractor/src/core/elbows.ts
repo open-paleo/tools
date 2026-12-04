@@ -68,7 +68,13 @@ function hasBranchBetween(document: ExtractionDocument, vertical: Segment, tip: 
     {
         const { box } = horizontal;
 
-        if (tip.y >= box.y0 - reach && tip.y <= box.y1 + reach && box.x0 <= vertical.box.x1 + reach && Math.abs(box.x1 - tip.x) <= Math.max(reach, document.glyphHeight))
+        // It begins at the vertical or touches it, a stem and a tip's branch on one level
+        // being one line through it: the branch of the tip a row below begins at a node
+        // further left and passes clear under the vertical's end (Cau 2018, the tip under a
+        // pair of tips, which took the pair's second place).
+        const touches = box.x0 >= vertical.box.x0 - reach || (box.y0 <= vertical.box.y1 + 1 && box.y1 >= vertical.box.y0 - 1);
+
+        if (touches && tip.y >= box.y0 - reach && tip.y <= box.y1 + reach && box.x0 <= vertical.box.x1 + reach && Math.abs(box.x1 - tip.x) <= Math.max(reach, document.glyphHeight))
         {
             return true;
         }
