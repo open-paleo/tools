@@ -1075,3 +1075,107 @@ export function cutRowsPastBlocks(document: ExtractionDocument, textInk: Mask): 
 
     return cut === 0 ? [] : [{ severity: "info", code: "rows-cut-past-bars", message: `${cut} row(s) of text that began with the solid bar of a range were cut back to their letters`, subject: null }];
 }
+
+/**
+ * Cuts a row of text back to where its own tip stands. On a ladder of short nodes with
+ * large type, a support value, the node's line, the branch of a tip and the tip's name
+ * stand on one level a few pixels apart and are found as one row: the tip then stands
+ * inside the row that names it, and is paired with nothing (Sen 2025).
+ *
+ * A tip with no name stands inside a row, its node's line inside the row as well, with
+ * nothing but the branch between the two, ink far lower than a letter, and letters
+ * beginning within two glyphs and a half after the tip: a branch is cut a glyph short of
+ * its name where it was found. The row is cut to begin after the tip. Three glyphs of
+ * row must be left.
+ *
+ * @param document - Extraction document, before labels are assigned; changed in place.
+ * @param textInk - Text ink, the lines with it.
+ * @returns A note when rows were cut.
+ */
+export function cutRowsAtOwnBranches(document: ExtractionDocument, textInk: Mask): Array<QcIssue>
+{
+    const glyph = document.glyphHeight;
+    const nodes = new Map<string, TreeNode>();
+    let cut = 0;
+
+    for (const node of document.nodes)
+    {
+        nodes.set(node.id, node);
+    }
+
+    // How tall the ink of a column stands within a row.
+    function measureInk(x: number, y0: number, y1: number): number
+    {
+        let inked = 0;
+
+        for (let y = y0; y < y1; y++)
+        {
+            inked += textInk.data[y * textInk.width + x];
+        }
+
+        return inked;
+    }
+
+    for (const row of document.textLines)
+    {
+        const { box } = row;
+
+        if (row.frame !== undefined || row.role !== "unassigned")
+        {
+            continue;
+        }
+
+        for (const tip of document.tips)
+        {
+            const parent = tip.parent === null ? undefined : nodes.get(tip.parent);
+            const end = Math.round(tip.x);
+
+            if (tip.textLine !== null || parent === undefined || tip.y < box.y0 || tip.y > box.y1 || parent.x <= box.x0 || end <= parent.x + 0.3 * glyph || box.x1 - end < 3 * glyph)
+            {
+                continue;
+            }
+
+            // The branch alone between the node's line and the tip: ink under four tenths
+            // of the row's height at nine columns in ten. A letter is taller, and the first
+            // of the name may lean over the branch's end.
+            // From past the node's own line, which a disc may make broad: the columns that
+            // are ink for most of the row's height just after it are the line's.
+            let from = Math.round(parent.x) + 1;
+
+            while (from < end - 2 && 10 * measureInk(from, box.y0, box.y1) >= 6 * (box.y1 - box.y0))
+            {
+                from++;
+            }
+
+            let low = 0;
+
+            for (let x = from; x < end - 2; x++)
+            {
+                const inked = measureInk(x, box.y0, box.y1);
+
+                low += inked > 0 && 10 * inked < 4 * (box.y1 - box.y0) ? 1 : 0;
+            }
+
+            const thin = end - 2 - from >= 4 && 10 * low >= 9 * (end - 2 - from);
+
+            // Letters soon after it: a column of ink a quarter of the row tall, which the
+            // leaning stroke of an italic capital is and the rest of the branch is not.
+            let lettered = false;
+
+            for (let x = end + 1; !lettered && x <= end + 2.5 * glyph && x < box.x1; x++)
+            {
+                lettered = 4 * measureInk(x, box.y0, box.y1) >= box.y1 - box.y0;
+            }
+
+            if (thin && lettered)
+            {
+                row.box = { x0: end + 1, y0: box.y0, x1: box.x1, y1: box.y1 };
+                cut++;
+
+                break;
+            }
+        }
+    }
+
+    return cut === 0 ? [] : [{ severity: "info", code: "rows-cut-at-branches", message: `${cut} row(s) of text that took in their tip's node and branch were cut back to the name`, subject: null }];
+}

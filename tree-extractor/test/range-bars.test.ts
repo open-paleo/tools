@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../src/core/types.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
 import type { Mask } from "../src/core/types.ts";
-import { carryTipsThroughBars, cutRowsPastBlocks, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
+import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
 const slate = [76, 92, 118];
@@ -473,4 +473,74 @@ test("recoverStubTips: a node left with one branch is made again for the name on
     assert.equal(document.nodes[1].children.length, 2);
     assert.equal(named.parent, document.nodes[1].id);
     assert.equal(document.textLines[1].role, "tip");
+});
+
+/**
+ * Ink of a support value, a node's line, a tip's branch and the tip's name on one level:
+ * strokes from 60 to 110, the line at 120, the branch to 180 and strokes from 186 on.
+ *
+ * @returns The ink.
+ */
+function createLadderInk(): Mask
+{
+    const ink: Mask = { width: 600, height: 200, data: new Uint8Array(600 * 200) };
+
+    for (let y = 60; y < 140; y++)
+    {
+        ink.data.fill(1, y * 600 + 120, y * 600 + 123);
+    }
+
+    for (let y = 94; y < 106; y++)
+    {
+        for (let x = 60; x < 110; x += 8)
+        {
+            ink.data.fill(1, y * 600 + x, y * 600 + x + 3);
+        }
+
+        for (let x = 186; x < 320; x += 8)
+        {
+            ink.data.fill(1, y * 600 + x, y * 600 + x + 3);
+        }
+    }
+
+    for (let y = 99; y < 102; y++)
+    {
+        ink.data.fill(1, y * 600 + 120, y * 600 + 180);
+    }
+
+    return ink;
+}
+
+test("cutRowsAtOwnBranches: a row that took in its tip's node and branch begins after the tip", () =>
+{
+    const tip = createTip("t1", 180, 100, null);
+    const document = createDocument([tip], [{ id: "l1", box: { x0: 60, y0: 93, x1: 320, y1: 107 }, glyphCount: 20, role: "unassigned", ocr: null }]);
+
+    document.nodes[0].x = 121;
+
+    const issues = cutRowsAtOwnBranches(document, createLadderInk());
+
+    assert.equal(issues.length, 1);
+    assert.equal(document.textLines[0].box.x0, 181);
+});
+
+test("cutRowsAtOwnBranches: a row with letters over the branch is left whole", () =>
+{
+    const ink = createLadderInk();
+
+    // A word printed across the branch.
+    for (let y = 94; y < 106; y++)
+    {
+        for (let x = 130; x < 176; x += 8)
+        {
+            ink.data.fill(1, y * 600 + x, y * 600 + x + 3);
+        }
+    }
+
+    const document = createDocument([createTip("t1", 180, 100, null)], [{ id: "l1", box: { x0: 60, y0: 93, x1: 320, y1: 107 }, glyphCount: 26, role: "unassigned", ocr: null }]);
+
+    document.nodes[0].x = 121;
+
+    assert.equal(cutRowsAtOwnBranches(document, ink).length, 0);
+    assert.equal(document.textLines[0].box.x0, 60);
 });

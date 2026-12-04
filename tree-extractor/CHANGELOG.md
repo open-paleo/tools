@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A row of text that took in a support value, its tip's node and the tip's branch is cut
+  back to the name (`rows-cut-at-branches`): the tip stood inside the row that names it and
+  was paired with nothing. A branch that begins on a node's line is also kept where a disc
+  on the node stands between the two, and where the row before it ends at the far side of
+  a line made broad by such a disc.
 - A node drawn as an open ring is read (`ring-nodes-read`): where a stem ends on the ring
   and a branch leaves its top and another its bottom, each through a few pixels of
   upright, a line is set through the ring. The stem had ended as a tip and the two branches

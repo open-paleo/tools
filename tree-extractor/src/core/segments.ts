@@ -518,12 +518,19 @@ function clipToTextRows(box: Box, textRows: Array<Box>, minRun: number, lineArt:
 {
     const height = box.y1 - box.y0;
     const blocked = new Array<Box>();
-    // Whether the piece begins on an upright: a branch that leaves a node's line.
+    // Whether the piece begins on an upright, a branch that leaves a node's line, and where
+    // that upright ends: a disc on the node makes it broad.
     let leaves = false;
+    let lineEnd = box.x0;
 
     for (const upright of uprights)
     {
-        leaves = leaves || (upright.x0 <= box.x0 + 2 && upright.x1 >= box.x0 - 2 && upright.y0 <= box.y0 + 2 && upright.y1 >= box.y1 - 2);
+        // A disc on the node stands between the line and the piece: half a glyph of it.
+        if (upright.x0 <= box.x0 + 2 && upright.x1 >= box.x0 - 2 - margin / 2 && upright.y0 <= box.y0 + 2 && upright.y1 >= box.y1 - 2)
+        {
+            leaves = true;
+            lineEnd = Math.max(lineEnd, upright.x1);
+        }
     }
 
     for (let index = 0; index < textRows.length; index++)
@@ -566,7 +573,13 @@ function clipToTextRows(box: Box, textRows: Array<Box>, minRun: number, lineArt:
         // half long, letters 39 pixels tall).
         // The branch is a glyph long at the least and twice as long as tall: a dot on the
         // node's line or the stub of a mark is a piece that begins there too (Fonseca 2024).
-        if (leaves && margin > 0 && box.x0 >= row.x1 - margin - 2 && box.x1 - box.x0 >= margin && box.x1 - box.x0 >= 2 * height)
+        // Its height is that of its own rows of ink: cut from a run that holds a disc, the
+        // piece has the disc's height for its box (Sen 2025, a branch 7 thick in a box of 31).
+        const own = leaves && margin > 0 ? fitToInkRows(lineArt, box) : null;
+        const tall = own === null ? height : own.y1 - own.y0;
+        const branch = leaves && margin > 0 && box.x1 - box.x0 >= margin && box.x1 - box.x0 >= 2 * tall;
+
+        if (branch && lineEnd >= row.x1 - margin - 2)
         {
             continue;
         }
