@@ -557,3 +557,17 @@ test("pairShortNames: a row of two letters names the tip at its start when the l
     assert.equal(document.tips[0].textLine, "l1");
     assert.equal(row.role, "tip");
 });
+
+test("cutRowsAtOwnBranches: a tip glued to its node's line is moved to the end of its branch", () =>
+{
+    const tip = createTip("t1", 123, 100, null);
+    const document = createDocument([tip], [{ id: "l1", box: { x0: 60, y0: 93, x1: 320, y1: 107 }, glyphCount: 20, role: "unassigned", ocr: null }]);
+
+    document.nodes[0].x = 121;
+
+    const issues = cutRowsAtOwnBranches(document, createLadderInk());
+
+    assert.equal(issues.length, 1);
+    assert.equal(tip.x, 180);
+    assert.equal(document.textLines[0].box.x0, 181);
+});

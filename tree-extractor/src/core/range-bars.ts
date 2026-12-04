@@ -1128,9 +1128,38 @@ export function cutRowsAtOwnBranches(document: ExtractionDocument, textInk: Mask
         for (const tip of document.tips)
         {
             const parent = tip.parent === null ? undefined : nodes.get(tip.parent);
-            const end = Math.round(tip.x);
+            let end = Math.round(tip.x);
 
-            if (tip.textLine !== null || parent === undefined || tip.y < box.y0 || tip.y > box.y1 || parent.x <= box.x0 || end <= parent.x + 0.3 * glyph || box.x1 - end < 3 * glyph)
+            if (tip.textLine !== null || parent === undefined || tip.y < box.y0 || tip.y > box.y1 || parent.x <= box.x0)
+            {
+                continue;
+            }
+
+            // A tip set on the node's line itself, for a name glued to it, has its branch
+            // still in the row: the low ink that runs on from the line (Wang 2024,
+            // a tip on a branch of 19 pixels, in a row that began at the support
+            // value before the node).
+            const glued = end <= parent.x + 0.3 * glyph;
+
+            if (glued)
+            {
+                end = Math.round(parent.x) + 1;
+
+                while (end < box.x1 && 10 * measureInk(end, box.y0, box.y1) >= 6 * (box.y1 - box.y0))
+                {
+                    end++;
+                }
+
+                let inked = end < box.x1 ? measureInk(end, box.y0, box.y1) : 0;
+
+                while (end < box.x1 && inked > 0 && 10 * inked < 4 * (box.y1 - box.y0))
+                {
+                    end++;
+                    inked = end < box.x1 ? measureInk(end, box.y0, box.y1) : 0;
+                }
+            }
+
+            if (end <= parent.x + 0.3 * glyph || box.x1 - end < 3 * glyph)
             {
                 continue;
             }
@@ -1169,6 +1198,7 @@ export function cutRowsAtOwnBranches(document: ExtractionDocument, textInk: Mask
 
             if (thin && lettered)
             {
+                tip.x = glued ? end : tip.x;
                 row.box = { x0: end + 1, y0: box.y0, x1: box.x1, y1: box.y1 };
                 cut++;
 

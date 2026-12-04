@@ -244,8 +244,20 @@ function findNearestVertical(
         // is the node, and the other a scrap beside it: a dash of a grid line at a corner took
         // a branch from its node by half a pixel (Loewen 2024).
         const tie = best !== null && Math.abs(distance - bestDistance) <= 1;
+        // Unless the branch turns the corner of one of the two, which stands under the
+        // branch's own end, and the other runs on past it clear of the branch: a number
+        // printed there carried the branch's end a few pixels past the corner it leaves (Cau
+        // 2018, the stem of a node of three tips, read from the backbone 20 pixels to the left).
+        const ends = Math.abs(y - candidate.y0) <= slack || Math.abs(y - candidate.y1) <= slack;
+        const bestEnds = best !== null && (Math.abs(y - best.y0) <= slack || Math.abs(y - best.y1) <= slack);
+        // The two stand well apart: lines a few pixels from one another are told by height
+        // (Novas 2012, node lines 5 pixels apart, three names lost without this).
+        const apart = best !== null && 2 * Math.abs(candidate.x - best.x) >= 3 * slack;
+        const corner = apart && side === "left" && candidate.x >= x && ends && !bestEnds;
+        const bestCorner = best !== null && apart && side === "left" && best.x >= x && bestEnds && !ends;
+        const taller = best !== null && (corner !== bestCorner ? corner : candidate.y1 - candidate.y0 > best.y1 - best.y0);
 
-        if (best === null || (tie ? candidate.y1 - candidate.y0 > best.y1 - best.y0 : distance < bestDistance))
+        if (best === null || (tie ? taller : distance < bestDistance))
         {
             best = candidate;
             bestDistance = distance;
@@ -352,6 +364,40 @@ function addGluedBranches(branches: Array<Branch>, candidates: Array<Candidate>,
             }
         }
 
+        // Another vertical may stand within the row's first three glyphs: the row then runs
+        // from a number or a stem by the node over the upright the name hangs from, and the
+        // name is glued to that one (Cau 2018, an age, the upright of a pair of tips and a
+        // name in one row; Wang 2024, a name on a branch of 19 pixels).
+        const tall = row.y1 - row.y0;
+
+        // That one is a node of the tree: a branch runs to it from the first. A stroke among
+        // the letters or a rule drawn through the names has no stem (Whitlock 2020, Zaher
+        // 2011, a name lost each without this).
+        const first: Candidate = vertical;
+        let inner: Candidate | null = null;
+
+        for (const candidate of candidates)
+        {
+            if (candidate.x <= first.x + reach || candidate.x > row.x0 + 3 * tall || candidate.x >= row.x1 - reach || center < candidate.y0 || center > candidate.y1)
+            {
+                continue;
+            }
+
+            let stemmed = false;
+
+            for (const branch of branches)
+            {
+                stemmed = stemmed || (Math.abs(branch.x1 - candidate.x) <= tolerance && Math.abs(branch.x0 - first.x) <= tolerance && branch.y >= candidate.y0 - tolerance && branch.y <= candidate.y1 + tolerance && branch.y >= first.y0 - tolerance && branch.y <= first.y1 + tolerance);
+            }
+
+            if (stemmed && (inner === null || candidate.x > inner.x))
+            {
+                inner = candidate;
+            }
+        }
+
+        vertical = inner ?? first;
+
         if (followed)
         {
             continue;
@@ -382,8 +428,6 @@ function addGluedBranches(branches: Array<Branch>, candidates: Array<Candidate>,
         // Nor is it a taxon's name when a branch leaves the vertical close under or over the
         // row and runs its whole length: the row is printed along that branch, the numbers
         // of the characters marked on it (You 2009).
-        const tall = row.y1 - row.y0;
-
         for (const branch of branches)
         {
             const apart = branch.y < center ? row.y0 - branch.y : branch.y - row.y1;

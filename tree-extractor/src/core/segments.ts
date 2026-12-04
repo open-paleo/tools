@@ -1602,7 +1602,13 @@ export function extractSegments(
     {
         const box = component.box;
 
-        if (box.y1 - box.y0 >= 2 * (box.x1 - box.x0) && !isInsideAny(box, letterRows ?? textRows))
+        // A stroke inside a row of text is a letter's. Not one taller than the letters that
+        // turns a corner into a branch at each end: the upright of a pair of tips, in a row
+        // that ran from the value printed before it to the names after (Cau 2018, an age
+        // set against the upright of two tips).
+        const bracket = window > 0 && 4 * (box.y1 - box.y0) >= 5 * window && hasInkCorner(lineArt, box, false) && hasInkCorner(lineArt, box, true);
+
+        if (box.y1 - box.y0 >= 2 * (box.x1 - box.x0) && (bracket || !isInsideAny(box, letterRows ?? textRows)))
         {
             verticalBoxes.push(box);
         }

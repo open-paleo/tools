@@ -131,3 +131,25 @@ test("two pairs of tips one under the other stay two nodes when their branches w
 
     assert.equal(uprights, 2);
 });
+
+test("the upright of a pair of tips is kept inside a row of text that ran over it", () =>
+{
+    const lineArt: Mask = { width: 500, height: 300, data: new Uint8Array(500 * 300) };
+
+    // Lines 8 thick: an upright 34 tall with a branch at each end, letters 21 tall.
+    fill(lineArt, 200, 100, 208, 134);
+    fill(lineArt, 200, 100, 236, 108);
+    fill(lineArt, 200, 126, 236, 134);
+
+    // One row from the number before the upright to the names after it.
+    const row: Box = { x0: 140, y0: 98, x1: 420, y1: 136 };
+    const found = extractSegments(lineArt, 16, 16, 20, 20, lineArt, 21, [row], 0.4, [row], [row], null);
+    let uprights = 0;
+
+    for (const vertical of found.verticals)
+    {
+        uprights += vertical.box.x0 <= 201 && vertical.box.x1 >= 207 && vertical.box.y1 - vertical.box.y0 >= 30 ? 1 : 0;
+    }
+
+    assert.equal(uprights, 1);
+});

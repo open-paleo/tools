@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Where one row of text ran from a number by a node over the upright of a pair of tips to
+  their names, on lines thick for the type: the upright is kept though it stands inside
+  the row, when it is taller than the letters and turns a corner into a branch at each
+  end; a name is glued to the upright that stands within its row's first three glyphs,
+  where a stem runs to it from the one before the row; and the row is then cut back to the
+  end of that tip's branch. A branch whose end was carried a few pixels past the corner it leaves is read
+  from that corner and not from a line that runs on past it.
 - Four faults on a tree with lines thick for its type, all on one figure. A second tip
   recovered at the corner of another tip's branch is paired with the tip whose branch
   begins at that corner, and not with one a row below whose branch passes under it. With
