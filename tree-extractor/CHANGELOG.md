@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Two nodes drawn one above the other in one column stay two where the branches at their
+  facing ends are not among the lines found: a branch a letter or two long is clipped
+  away by the margin of its own name, or goes with the name's lettering, and the two
+  uprights were joined into one node holding the tips of both. The corner each upright
+  turns is now also looked for in the ink itself, for lines four pixels thick or more. A
+  stem a glyph or two long between two such uprights is kept whatever row of text it lies
+  in.
 ## 0.24.0 (2026-12-04)
 
 - A row of text that took in a support value, its tip's node and the tip's branch is cut

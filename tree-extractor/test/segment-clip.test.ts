@@ -94,3 +94,40 @@ test("a dot's breadth of line on a node's line inside a name's margin is still c
         assert.ok(!(horizontal.box.y0 <= 104 && horizontal.box.y1 >= 103), "a piece 23 pixels long was kept");
     }
 });
+
+test("two pairs of tips one under the other stay two nodes when their branches went with the names", () =>
+{
+    const lineArt: Mask = { width: 500, height: 300, data: new Uint8Array(500 * 300) };
+
+    // Lines 8 thick: two uprights 14 apart, a branch 34 long at each of their ends.
+    fill(lineArt, 200, 100, 208, 130);
+    fill(lineArt, 200, 144, 208, 174);
+
+    for (const y of [100, 122, 144, 166])
+    {
+        fill(lineArt, 200, y, 242, y + 8);
+    }
+
+    // A support value stands beside the gap between the two.
+    const ink: Mask = { width: 500, height: 300, data: lineArt.data.slice() };
+
+    fill(ink, 184, 128, 194, 146);
+
+    const textRows = new Array<Box>();
+
+    // Each name's row begins at its branch, widened by a glyph of 17.
+    for (const y of [100, 122, 144, 166])
+    {
+        textRows.push({ x0: 193, y0: y - 6, x1: 420, y1: y + 14 });
+    }
+
+    const found = extractSegments(lineArt, 14, 12, 20, 20, ink, 17, textRows, 0.4, null, textRows, null);
+    let uprights = 0;
+
+    for (const vertical of found.verticals)
+    {
+        uprights += vertical.box.x0 <= 201 && vertical.box.x1 >= 207 ? 1 : 0;
+    }
+
+    assert.equal(uprights, 2);
+});

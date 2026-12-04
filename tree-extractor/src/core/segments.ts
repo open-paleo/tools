@@ -533,6 +533,42 @@ function clipToTextRows(box: Box, textRows: Array<Box>, minRun: number, lineArt:
         }
     }
 
+    // Whether the piece runs from one upright to another, each taller than any letter, a
+    // glyph and a half, and each a line of the piece's own thickness: the stem of a node,
+    // whatever lettering it lies among. A disc on a node is far broader than the line that
+    // leaves it (Sen 2025), and a hairline is not told from a letter's stroke by this.
+    const thick = box.y1 - box.y0;
+    let from = -1;
+    let to = -1;
+
+    for (const upright of uprights)
+    {
+        const broad = upright.x1 - upright.x0;
+        const line = 2 * (upright.y1 - upright.y0) >= 3 * margin && upright.y0 <= box.y0 + 2 && upright.y1 >= box.y1 - 2 && 2 * broad >= thick && 2 * broad <= 3 * thick;
+
+        if (line && upright.x0 <= box.x0 + 2 && upright.x1 >= box.x0 - 2)
+        {
+            from = Math.max(from, upright.x1);
+        }
+
+        if (line && upright.x0 <= box.x1 + 2 && upright.x1 >= box.x1 && upright.x0 > box.x0)
+        {
+            to = to < 0 ? upright.x0 : Math.min(to, upright.x0);
+        }
+    }
+
+    // The stem of a pair of tips whose own upright and branch went with the lettering of a
+    // name, in a row that began at the support value before the stem (Cau 2018, one pair of tips,
+    // on lines 8 pixels thick). A glyph of it at the least stands clear between the two
+    // uprights, and no more than two: a long line between two nodes may have a clade's name
+    // set in it, where it is cut.
+    // Only on lines a third as thick as the type is tall, which is where a branch is taken
+    // for a letter: on thinner ones the kept piece cost a name (Poropat 2023, Tortosa 2014).
+    if (margin > 0 && 3 * thick >= margin && from >= 0 && to - from >= margin && to - from <= 2 * margin)
+    {
+        return [box];
+    }
+
     for (let index = 0; index < textRows.length; index++)
     {
         const row = textRows[index];
@@ -728,6 +764,50 @@ function findCorner(vertical: Box, atBottom: boolean, horizontals: Array<Box>): 
 }
 
 /**
+ * Whether the ink turns a corner at one end of a vertical: a solid band as thick as the
+ * vertical is broad runs on from its column for twice that breadth, in the end's last rows.
+ * A tip's branch a letter or two long is clipped away by the margin of its own name and is
+ * not among the horizontals, and its ink is still there (Cau 2018, pairs of tips one under
+ * the other on lines 8 pixels thick, their verticals 14 pixels apart).
+ *
+ * @param ink - All dark pixels of the image.
+ * @param vertical - The vertical's box.
+ * @param atBottom - Whether the bottom end is meant; otherwise the top.
+ * @returns True when a band of ink leaves the end to the right.
+ */
+function hasInkCorner(ink: Mask, vertical: Box, atBottom: boolean): boolean
+{
+    const breadth = vertical.x1 - vertical.x0;
+    const y0 = atBottom ? vertical.y1 - breadth : vertical.y0;
+    const x1 = vertical.x1 + 2 * breadth;
+
+    // A hairline's corner is a pixel or two of ink, which a letter beside it is too.
+    if (breadth < 4 || y0 < 0 || y0 + breadth > ink.height || x1 > ink.width || vertical.y1 - vertical.y0 < 2 * breadth)
+    {
+        return false;
+    }
+
+    let solid = 0;
+
+    for (let y = y0; y < y0 + breadth; y++)
+    {
+        let filled = true;
+
+        for (let x = vertical.x1; x < x1 && filled; x++)
+        {
+            filled = ink.data[y * ink.width + x] === 1;
+        }
+
+        if (filled)
+        {
+            solid++;
+        }
+    }
+
+    return 4 * solid >= 3 * breadth;
+}
+
+/**
  * Whether two verticals in one column are two nodes, one above the other: each turns a corner
  * into a branch of its own at the end facing the other, and some row of the column between
  * them is blank. A stem that joins one vertical halfway also cuts it in two, but fills the
@@ -744,7 +824,12 @@ function standApart(ink: Mask, upper: Box, lower: Box, horizontals: Array<Box>):
     const above = findCorner(upper, true, horizontals);
     const below = findCorner(lower, false, horizontals);
 
-    if (above === null || below === null || above === below)
+    if (above !== null && above === below)
+    {
+        return false;
+    }
+
+    if ((above === null && !hasInkCorner(ink, upper, true)) || (below === null && !hasInkCorner(ink, lower, false)))
     {
         return false;
     }
@@ -1072,7 +1157,11 @@ function joinVerticalsAcrossText(boxes: Array<Box>, textRows: Array<Box>, horizo
             // dot on a node is still told by the boxes, one twice as broad as the other.
             const thinner = overlap >= 0.5 * narrower ? Math.min(narrower, measureStroke(first, first.y1 - 2), measureStroke(second, second.y0 + 1)) : narrower;
 
-            if (gap > 0 && overlap >= 0.5 * narrower && isGapInsideRow(first, second, textRows, ink) && !hasBranchAtEnd(first, first.y1, horizontals, thinner, first.x1 - first.x0 >= 2 * narrower) && !hasBranchAtEnd(second, second.y0, horizontals, thinner, second.x1 - second.x0 >= 2 * narrower))
+            // Two nodes one above the other, each turning a corner toward the gap in a branch
+            // that went with the lettering of its tip's name (Cau 2018).
+            const apart = ink !== null && hasInkCorner(ink, first, true) && hasInkCorner(ink, second, false);
+
+            if (gap > 0 && overlap >= 0.5 * narrower && !apart && isGapInsideRow(first, second, textRows, ink) && !hasBranchAtEnd(first, first.y1, horizontals, thinner, first.x1 - first.x0 >= 2 * narrower) && !hasBranchAtEnd(second, second.y0, horizontals, thinner, second.x1 - second.x0 >= 2 * narrower))
             {
                 uppers.push(first);
                 lowers.push(second);
