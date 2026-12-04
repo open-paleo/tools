@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A node drawn as an open ring is read (`ring-nodes-read`): where a stem ends on the ring
+  and a branch leaves its top and another its bottom, each through a few pixels of
+  upright, a line is set through the ring. The stem had ended as a tip and the two branches
+  hung from nothing.
 - A row of text that began with the solid bar of its tip's range, a bar as dark as ink and
   as tall as a letter set against the name, is cut back to its letters
   (`rows-cut-past-bars`): the tip at the bar's far side stood inside the row, and the

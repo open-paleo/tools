@@ -2344,6 +2344,150 @@ export function squareRoundedCorners(verticals: Array<Segment>, horizontals: Arr
 }
 
 /**
+ * Draws the line of a node that is an open ring. A clade's node may be marked with a small
+ * ring that the stem ends on, and each child leaves the ring's top or bottom through a few
+ * pixels of upright before it turns toward its tip. No upright there is long enough to be
+ * found, the stem ends as a tip, and the children hang from nothing (Diez Diaz 2025, the
+ * ring of a subfamily with a tip above it and one below).
+ *
+ * Where a branch ends on the left of a ring, a hollow about a letter across with ink round
+ * it, and one branch begins over the ring and one under it, each joined to the ring by ink
+ * down its middle, a vertical is set through the ring from one to the other and the three
+ * are carried to it. Nothing is done where an upright stands there already: a ring drawn on
+ * a node's line needs none.
+ *
+ * @param verticals - Vertical segments; added to.
+ * @param horizontals - Horizontal segments; changed in place.
+ * @param ink - All dark ink.
+ * @param glyph - Glyph height in pixels.
+ * @param thickness - Line thickness in pixels.
+ * @returns How many rings were given a line.
+ */
+export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segment>, ink: Mask, glyph: number, thickness: number): number
+{
+    const { width, height, data } = ink;
+    let highest = 0;
+    let drawn = 0;
+
+    function isInk(x: number, y: number): boolean
+    {
+        return x >= 0 && y >= 0 && x < width && y < height && data[y * width + x] === 1;
+    }
+
+    // How far the hollow runs from a point one way, to the ink that ends it; -1 with none
+    // within two glyphs.
+    function measureHollow(x: number, y: number, stepX: number, stepY: number): number
+    {
+        for (let step = 0; step <= 2 * glyph; step++)
+        {
+            if (isInk(x + step * stepX, y + step * stepY))
+            {
+                return step;
+            }
+        }
+
+        return -1;
+    }
+
+    for (const vertical of verticals)
+    {
+        highest = Math.max(highest, Number(vertical.id.slice(1)) || 0);
+    }
+
+    for (const stem of horizontals)
+    {
+        const level = Math.round((stem.box.y0 + stem.box.y1) / 2);
+        let start = stem.box.x1 - 2;
+
+        // Past the ring's near side, into the hollow.
+        while (start <= stem.box.x1 + thickness + 4 && isInk(start, level))
+        {
+            start++;
+        }
+
+        const across = measureHollow(start, level, 1, 0);
+
+        if (isInk(start, level) || across < 0.4 * glyph || across > 2 * glyph)
+        {
+            continue;
+        }
+
+        const center = start + Math.floor(across / 2);
+        const up = measureHollow(center, level, 0, -1);
+        const down = measureHollow(center, level, 0, 1);
+
+        // Round: as far up and down from its middle as half across, to a third.
+        if (up < 0 || down < 0 || Math.abs(up - across / 2) > Math.max(2, across / 3) || Math.abs(down - across / 2) > Math.max(2, across / 3))
+        {
+            continue;
+        }
+
+        let standing = false;
+
+        for (const vertical of verticals)
+        {
+            standing = standing || (Math.abs((vertical.box.x0 + vertical.box.x1) / 2 - center) <= across && vertical.box.y0 <= level + across && vertical.box.y1 >= level - across && vertical.box.y1 - vertical.box.y0 >= across);
+        }
+
+        if (standing)
+        {
+            continue;
+        }
+
+        let upper: Segment | null = null;
+        let lower: Segment | null = null;
+
+        for (const child of horizontals)
+        {
+            const middle = Math.round((child.box.y0 + child.box.y1) / 2);
+            const away = Math.abs(middle - level);
+
+            if (child === stem || child.box.x0 < center - thickness - 2 || child.box.x0 > center + across + glyph || away < across / 2 || away > across / 2 + 2.5 * glyph)
+            {
+                continue;
+            }
+
+            // Ink down the ring's middle from its rim to the branch's level.
+            const way = middle < level ? -1 : 1;
+            let joined = true;
+
+            for (let y = level + way * ((way < 0 ? up : down) + 1); joined && (way < 0 ? y >= middle : y <= middle); y += way)
+            {
+                joined = isInk(center, y) || isInk(center - 1, y) || isInk(center + 1, y) || isInk(center - 2, y) || isInk(center + 2, y);
+            }
+
+            if (!joined)
+            {
+                continue;
+            }
+
+            if (way < 0)
+            {
+                upper = upper === null || child.box.y0 > upper.box.y0 ? child : upper;
+            }
+            else
+            {
+                lower = lower === null || child.box.y0 < lower.box.y0 ? child : lower;
+            }
+        }
+
+        if (upper === null || lower === null)
+        {
+            continue;
+        }
+
+        highest++;
+        verticals.push({ id: `v${highest}`, orientation: "vertical", box: { x0: center - 1, y0: upper.box.y0, x1: center + 1, y1: lower.box.y1 } });
+        stem.box.x1 = center + 1;
+        upper.box.x0 = center - 1;
+        lower.box.x0 = center - 1;
+        drawn++;
+    }
+
+    return drawn;
+}
+
+/**
  * Draws the line of a node that is all corner: two shoulders that meet at the end of the
  * parent's branch, with no straight piece between them, so that no vertical is found there
  * (Tschopp 2012, one node of its ten). Where a branch ends, and one
