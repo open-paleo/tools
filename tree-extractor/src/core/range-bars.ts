@@ -3,7 +3,7 @@
  * the end of its branch to its name; a bar near the ground's tone leaves the two apart.
  */
 
-import type { ExtractionDocument, QcIssue, RgbaImage, Segment, TextLine, Tip, TreeNode } from "./types.ts";
+import type { BranchRecord, ExtractionDocument, Mask, QcIssue, RgbaImage, Segment, TextLine, Tip, TreeNode } from "./types.ts";
 import { createId } from "./edit.ts";
 
 /**
@@ -525,6 +525,92 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
         promoted.set(node, tip);
     }
 
+    // A node with one branch and one such mark was left with a single child and dissolved:
+    // its upright stands, a stem ends on it and one branch leaves it, and the name with the
+    // mark is beside it (Diez Diaz 2025, the sister of a tip on a long branch). The node is
+    // made again for the tip that branch ends in, and takes the name's tip below.
+    const restored = new Map<TreeNode, Tip>();
+
+    for (const upright of document.verticals)
+    {
+        const x = Math.round((upright.box.x0 + upright.box.x1) / 2);
+        let isNode = false;
+
+        for (const node of document.nodes)
+        {
+            isNode = isNode || (Math.abs(node.x - x) <= thickness + 2 && node.y0 <= upright.box.y1 && node.y1 >= upright.box.y0);
+        }
+
+        if (isNode || upright.box.y1 - upright.box.y0 < glyph)
+        {
+            continue;
+        }
+
+        let stem: BranchRecord | null = null;
+        let leaving: BranchRecord | null = null;
+        let several = false;
+
+        for (const branch of document.branches)
+        {
+            if (branch.right === upright.id)
+            {
+                several = several || stem !== null;
+                stem = branch;
+            }
+            else if (branch.left === upright.id)
+            {
+                several = several || leaving !== null;
+                leaving = branch;
+            }
+        }
+
+        if (stem === null || leaving === null || several)
+        {
+            continue;
+        }
+
+        let names = 0;
+
+        for (const row of document.textLines)
+        {
+            const middle = Math.round((row.box.y0 + row.box.y1) / 2);
+
+            if (row.role !== "unassigned" || row.glyphCount < 4 || row.frame !== undefined || middle < upright.box.y0 - 0.5 * glyph || middle > upright.box.y1 + 0.5 * glyph)
+            {
+                continue;
+            }
+
+            const end = findMarkEnd(x, middle, row.box.x0);
+
+            names += end >= x + 2 * glyph && end >= row.box.x0 - 2 * glyph && end <= row.box.x1 - 2 * glyph && end <= row.box.x0 + 12 * glyph ? 1 : 0;
+        }
+
+        // The tip the branch ends in: on its level, at its end or carried on past it.
+        let held: Tip | null = null;
+
+        for (const tip of document.tips)
+        {
+            if (tip.parent !== null && Math.abs(tip.y - leaving.y) <= thickness + 3 && tip.x >= leaving.x1 - 2 && (held === null || tip.x < held.x))
+            {
+                held = tip;
+            }
+        }
+
+        const parent = held === null || held.parent === null ? undefined : findNode(held.parent);
+
+        if (names !== 1 || held === null || parent === undefined || parent.x >= x)
+        {
+            continue;
+        }
+
+        const node: TreeNode = { id: createId(document, "n"), x, y0: upright.box.y0, y1: upright.box.y1, attachY: stem.y, parent: parent.id, children: [held.id], textLine: null, label: null, source: "traced", age: null };
+
+        parent.children[parent.children.indexOf(held.id)] = node.id;
+        held.parent = node.id;
+        document.nodes.push(node);
+        restored.set(node, held);
+    }
+
     for (const row of document.textLines)
     {
         if (row.role !== "unassigned" || row.glyphCount < 4 || row.frame !== undefined)
@@ -745,6 +831,25 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
         document.tips.push(tip);
     }
 
+    // A node made again that got no second child is taken out, and its tip put back.
+    for (const [node, tip] of restored)
+    {
+        if (node.children.length >= 2)
+        {
+            continue;
+        }
+
+        const parent = node.parent === null ? undefined : findNode(node.parent);
+
+        if (parent !== undefined)
+        {
+            parent.children[parent.children.indexOf(node.id)] = tip.id;
+            tip.parent = parent.id;
+        }
+
+        document.nodes.splice(document.nodes.indexOf(node), 1);
+    }
+
     if (made === 0)
     {
         return [];
@@ -904,4 +1009,69 @@ export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaI
     }
 
     return [{ severity: "info", code: "sister-stub-tips-recovered", message: `${made} tip(s) added for a name under or over a named tip's, on a node too short to trace`, subject: null }];
+}
+
+/**
+ * Cuts a row of text back past a solid block at its start: the bar of a tip's range set
+ * hard against its name, dark as ink and as tall as a letter, which the text pass took for
+ * the name's first glyph. The row then begins before the branch's end, the tip at the bar's
+ * far side stands inside it, and the name goes to no tip (Gonzalez Riga 2018, two names on
+ * dark bars).
+ *
+ * A block is a stretch at the row's start where ink fills seven tenths of the row's height
+ * at every column, eight tenths of a glyph long or more. No letter is that: the stem of a
+ * bold capital is a fifth as long. Three glyphs of row must be left after it.
+ *
+ * @param document - Extraction document, before labels are assigned; changed in place.
+ * @param textInk - Text ink, the bars with it.
+ * @returns A note when rows were cut.
+ */
+export function cutRowsPastBlocks(document: ExtractionDocument, textInk: Mask): Array<QcIssue>
+{
+    const glyph = document.glyphHeight;
+    let cut = 0;
+
+    for (const row of document.textLines)
+    {
+        const { box } = row;
+        const tall = box.y1 - box.y0;
+
+        if (row.frame !== undefined || tall < 0.6 * glyph || box.x1 - box.x0 < 4 * glyph)
+        {
+            continue;
+        }
+
+        let end = box.x0;
+        let started = -1;
+
+        for (let x = box.x0; x < box.x1; x++)
+        {
+            let inked = 0;
+
+            for (let y = box.y0; y < box.y1; y++)
+            {
+                inked += textInk.data[y * textInk.width + x];
+            }
+
+            if (10 * inked >= 7 * tall)
+            {
+                started = started < 0 ? x : started;
+                end = x + 1;
+            }
+            else if (started >= 0 || x - box.x0 > 0.5 * glyph)
+            {
+                break;
+            }
+        }
+
+        if (started < 0 || end - started < 0.8 * glyph || box.x1 - end < 3 * glyph)
+        {
+            continue;
+        }
+
+        row.box = { x0: end + 1, y0: box.y0, x1: box.x1, y1: box.y1 };
+        cut++;
+    }
+
+    return cut === 0 ? [] : [{ severity: "info", code: "rows-cut-past-bars", message: `${cut} row(s) of text that began with the solid bar of a range were cut back to their letters`, subject: null }];
 }

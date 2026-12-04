@@ -31,7 +31,7 @@ import { drawSquareMarkers } from "./tip-squares.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
-import { carryTipsThroughBars, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
+import { carryTipsThroughBars, cutRowsPastBlocks, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
 import { splitLadderNodes } from "./ladders.ts";
 import { pairLevelNames, pairStackedNames } from "./level-names.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
@@ -3827,6 +3827,8 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
         }
     }
 
+    // A row that began with the solid bar of its tip's range begins at its letters.
+    document.qc.push(...cutRowsPastBlocks(document, textInk));
     assignLabels(document);
 
     // A range bar too pale to be ink stands between a branch's end and its name.

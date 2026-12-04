@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A row of text that began with the solid bar of its tip's range, a bar as dark as ink and
+  as tall as a letter set against the name, is cut back to its letters
+  (`rows-cut-past-bars`): the tip at the bar's far side stood inside the row, and the
+  name went to no tip.
+- A node with one branch and one tip on a bar that begins at its line is made again. It had
+  been left with a single child and dissolved, and the name beside its line had no node to
+  hang from.
 - README: a section on OCR accuracy, which says to give the tool a name list and what the
   difference is (9,689 of 9,960 names with the paper's list, 8,754 without); what the tool
   handles and what it does not brought up to date; the census run again.

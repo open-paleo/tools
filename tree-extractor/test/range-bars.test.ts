@@ -3,7 +3,8 @@ import { test } from "node:test";
 
 import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../src/core/types.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
-import { carryTipsThroughBars, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
+import type { Mask } from "../src/core/types.ts";
+import { carryTipsThroughBars, cutRowsPastBlocks, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
 const slate = [76, 92, 118];
@@ -413,4 +414,63 @@ test("recoverStubTips: a stem that ends on an upright with two names on bars bes
     assert.deepEqual(document.nodes[0].children, ["t2", document.nodes[1].id]);
     assert.equal(document.nodes[1].children.length, 2);
     assert.equal(document.tips.length, 3);
+});
+
+test("cutRowsPastBlocks: a row that begins with the solid bar of a range begins at its letters", () =>
+{
+    const ink: Mask = { width: 600, height: 200, data: new Uint8Array(600 * 200) };
+
+    // A bar 40 long and 12 tall, then letters: strokes 3 wide, 8 apart.
+    for (let y = 94; y < 106; y++)
+    {
+        ink.data.fill(1, y * 600 + 100, y * 600 + 140);
+
+        for (let x = 146; x < 260; x += 8)
+        {
+            ink.data.fill(1, y * 600 + x, y * 600 + x + 3);
+        }
+    }
+
+    const document = createDocument([createTip("t1", 141, 100, null)], [
+        { id: "l1", box: { x0: 100, y0: 93, x1: 260, y1: 107 }, glyphCount: 12, role: "unassigned", ocr: null },
+        { id: "l2", box: { x0: 146, y0: 133, x1: 260, y1: 147 }, glyphCount: 12, role: "unassigned", ocr: null },
+    ]);
+    const issues = cutRowsPastBlocks(document, ink);
+
+    assert.equal(issues.length, 1);
+    assert.equal(document.textLines[0].box.x0, 141);
+    assert.equal(document.textLines[1].box.x0, 146);
+});
+
+test("recoverStubTips: a node left with one branch is made again for the name on a bar beside its line", () =>
+{
+    const white = [255, 255, 255];
+    const orange = [225, 139, 4];
+    const image = createImage(600, 200, white);
+
+    // A stem from the root to an upright at 200; a branch from its upper end to a named
+    // tip; and at its lower end a bar with a name after it.
+    fill(image, 20, 99, 200, 102, black);
+    fill(image, 200, 70, 203, 131, black);
+    fill(image, 200, 70, 420, 73, black);
+    drawLettering(image, 426, 540, 71);
+    fill(image, 203, 122, 300, 140, orange);
+    drawLettering(image, 305, 420, 131);
+
+    const named = createTip("t1", 420, 71, "l1");
+    const other = createTip("t2", 150, 40, null);
+    const document = createDocument([other, named], [
+        { id: "l1", box: { x0: 426, y0: 64, x1: 540, y1: 78 }, glyphCount: 12, role: "tip", ocr: null },
+        { id: "l2", box: { x0: 305, y0: 124, x1: 420, y1: 138 }, glyphCount: 12, role: "unassigned", ocr: null },
+    ]);
+
+    document.verticals.push({ id: "v9", orientation: "vertical", box: { x0: 200, y0: 70, x1: 203, y1: 131 } });
+    document.branches.push({ id: "h1", x0: 20, x1: 200, y: 100, left: null, right: "v9" }, { id: "h2", x0: 203, x1: 420, y: 71, left: "v9", right: null });
+    recoverStubTips(document, image);
+
+    assert.equal(document.nodes.length, 2);
+    assert.deepEqual(document.nodes[0].children, ["t2", document.nodes[1].id]);
+    assert.equal(document.nodes[1].children.length, 2);
+    assert.equal(named.parent, document.nodes[1].id);
+    assert.equal(document.textLines[1].role, "tip");
 });
