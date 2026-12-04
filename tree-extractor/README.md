@@ -7,9 +7,10 @@ with straight branches.
 
 Everything runs in TypeScript with no native image library and no machine-learning model: the
 figure is reduced to dark pixels, its straight lines are traced into a graph, and labels are read with
-[Tesseract.js](https://github.com/naptha/tesseract.js) and matched against a list of taxon names
-when one is supplied. The same core runs in the browser and in Node, so the interactive viewer and
-the batch command line give identical results.
+[Tesseract.js](https://github.com/naptha/tesseract.js) and matched against a list of taxon names.
+Supply that list: it is what makes the names reliable, and [OCR accuracy](#ocr-accuracy) gives
+the figures. The same core runs in the browser and in Node, so the interactive viewer and the
+batch command line give identical results.
 
 ## Status
 
@@ -51,31 +52,39 @@ the second (`join_at` in the case).
 
 **Census** (`npm run bench:census`): 178 tree figures drawn from the Open Paleo corpus
 (`bench/holdout/census.md` gives the sampling), run with the batch runner and not scored
-against gold trees. All 178 run without a crash and 174 give a tree of three tips or more, at
-a median of 3.6 seconds a figure; rectangular figures yield a median of 29 tips, slanted 15,
-vertical 18. On the 66 figures with a taxon list, 93 percent of the tips in the tree carry an
-accepted name. The class that still lags is the time-calibrated figure: 27 percent of the tips
-found on those have no label read, against 16 percent elsewhere, mostly from range bars and
-node markers that stand between a tip and its label. The census itself lives in the private
-corpus archive, not here; the gold sample above was drawn from it.
+against gold trees. All 178 run without a crash and 176 give a tree of three tips or more, at
+a median of about six seconds a figure; rectangular figures yield a median of 30 tips, slanted
+14, vertical 19. On the 66 figures with a taxon list, 94 percent of the tips in the tree carry
+an accepted name; the other 112 are read without a list. The class that still lags is the
+time-calibrated figure: 12 percent of the tips found on those have no label read, against 2
+percent elsewhere, mostly from range bars and node markers that stand between a tip and its
+label. The census itself lives in the private corpus archive, not here; the gold sample above
+was drawn from it.
 
 **What it handles**
 
 - Layouts: rectangular trees with the root on the left; vertical trees, which are turned a
   quarter, with their labels set on their side read in a level frame; slanted trees, traced
-  from the skeleton of their line art; trees drawn with forks or fans in place of verticals,
-  and with rounded corners; staircases whose nodes stand a few pixels apart.
+  from the skeleton of their line art, with slanted names told from the lines where the two
+  are as heavy; trees drawn with forks or fans in place of verticals, and with rounded
+  corners; staircases whose nodes stand a few pixels apart.
 - Tree content: polytomies, also drawn as fans; support values and node labels, beside a node
-  or printed on it; clade names, told from tip names; filled, open and numbered node markers;
-  collapsed clades drawn as wedges or bars.
+  or printed on it; clade names, told from tip names; filled, open and numbered node markers,
+  and pie charts on nodes; collapsed clades drawn as wedges or bars; rows of marks for
+  character changes along the branches, with their numbers; squares of color marking the
+  tips.
 - Time trees: stage charts, time axes and range bars, with ages assigned when an axis reads;
-  dotted guide lines; stage bands and clade boxes behind the tree, including ones as dark as
-  ink.
+  bars that begin at their node's line; dotted guide lines; stage bands and clade boxes
+  behind the tree, including ones as dark as ink.
 - What stands around a tree: silhouettes, legends, frames, callouts and icons set on
-  branches; several trees in one figure, through a region.
+  branches; pictures in full color, which are left out.
+- Several trees on one image: each is read and written. Where they are parts of one tree, a
+  figure in two columns, they are joined in the viewer.
+- Scans: small type, read at twice its size as well; an old print in pale hairlines, read
+  again with ink taken lighter when no tree is found.
 - Names: labels matched to a list of taxa, with the abbreviations of nomenclature ("sp.",
-  "cf.", "gen. et sp. nov.", "nom. dub.") left out of the match; names set apart from their
-  branch ends, beside a drawing of each taxon, paired in order.
+  "cf.", "gen. et sp. nov.", "nom. dub.") left out of the match; specimen numbers; names set
+  apart from their branch ends, beside a drawing of each taxon, paired in order.
 
 `docs/design.md` describes each step and its known gaps.
 
@@ -84,8 +93,65 @@ every reading is judged by what it shows of itself: how many tips the tree has, 
 named, how many of the tips found are joined to it, and how many rows that look like labels
 were left over. A reading that fails one of these begins its quality checks with the warning
 `reading-doubtful` and the reason; the viewer shows it above the results. Over the gold
-figures the warning marks 10 of the 14 readings that named under 70 percent of their tips and
-4 of the 170 that named 90 percent or more.
+figures the warning marks 6 of the 7 readings that named under 70 percent of their tips and
+4 of the 269 that named 90 percent or more.
+
+## OCR accuracy
+
+Give the tool a list of names. Nothing else a person can do improves a reading as much.
+
+The labels of a tree figure are small, often italic, and set against lines. The text reader
+(Tesseract.js, reading one row at a time, with no dictionary) returns many of them a letter
+or two off. With a list of the names the figure can hold, such a reading is matched to the
+entry nearest it and written exactly as the list has it. Without a list the tool can only
+compare the reading with every taxon it knows of, and it has to be strict there, because
+many taxa have names a letter apart: "Pisanosaurus" and "Isanosaurus", "Asilisaurus" and
+"Agilisaurus". A name that was read right must not be turned into its neighbor.
+
+Over the 303 figures with gold trees:
+
+| | Tips named as in the gold tree |
+|---|---|
+| With the paper's name list | 9,689 of 9,960 (97.3%) |
+| With no list | 8,754 of 9,960 (87.9%) |
+
+The tree is the same in both runs. Nearly all of the difference is in making a name of what
+was read.
+
+**Where a list comes from.** Whoever has the figure usually knows its field better than a
+general list of taxa can: the taxa of the paper's character matrix, the names in its text or
+its supplement, the members of the group it treats. The list may hold more names than the
+figure shows. Open Paleo, the tool's main user, builds the list for each figure from the
+records in its data repository, and no one types it.
+
+**With a list** (`--names`, or the names box in the viewer). Each label is matched to the
+nearest entry. Names that no label matched are then paired with the tips left over, where one
+fits clearly better than the rest (`leftover-names` in the quality checks, to be checked). A
+specimen's number is matched as any name is. A label the list does not explain is offered to
+the known taxa at the stricter bar, and a name taken from there is reported
+(`known-name-used`).
+
+**Without one.** A reading is kept as read unless it is a known taxon's name, or close to one
+and clear of the runner-up, or differs from one only as the reader misreads: its first letter
+lost, or letters taken for others that look like them. A species the known taxa do not hold is kept as
+read on a genus they do (`species-as-read`). Every tip whose label matched nothing is reported
+(`label-unmatched`). Expect to correct about one name in eight by hand, in the viewer.
+
+**What a list does not mend.** A tip the trace did not find, and a label that was not paired
+with its branch: those are most of what is still lost with a list, and the viewer is where
+they are put right.
+
+**What else helps.**
+
+- Resolution. Letters ten pixels tall or more read well. A figure with smaller type is read at
+  twice its size as well, and still reads worse. Render a page at 300 dpi or more before
+  cropping a figure from it.
+- A region or excluded areas, where the image holds more than the tree (`--crop`,
+  `--exclude`).
+- A second text reader for the labels the first could not match, in the viewer (see
+  *Embedding the viewer*).
+
+`npm run bench:no-names` repeats the measurement above; `bench/README.md` describes it.
 
 ## Use
 
@@ -126,14 +192,12 @@ the document as `image.foundExclusions`, and `--no-auto-exclude` stops it lookin
 areas wanted can be given with `--exclude` alone. `--no-rotation` takes the figure as drawn
 where the tool would turn a tree on its side.
 
-`--names` is a text file with one taxon name per line (for example the taxa of the paper's
-character matrix). OCR output is fuzzy-matched against it, which turns imperfect reads of small
-italic text into exact names. A label the list does not explain is then offered to the known
-taxa of the Open Paleo data set (`names/known-taxa.txt`, every genus, species and synonym) at a
-stricter threshold, and a match from there is flagged in the quality checks as coming from
-outside the paper's own taxa; `--known-names` substitutes another list, `--known-clades` does the same for the list of
-clades that mends the spelling of clade names, and `--no-known-names`
-skips the tier. Without any list the raw OCR text is kept and uncertain tips are flagged.
+`--names` is a text file with one taxon name per line, for example the taxa of the paper's
+character matrix; [OCR accuracy](#ocr-accuracy) says why to give one and what happens without.
+The known taxa that a label is offered to after the list are those of the Open Paleo data set
+(`names/known-taxa.txt`, every genus, species and synonym). `--known-names` substitutes
+another list, `--known-clades` does the same for the list of clades that mends the spelling
+of clade names, and `--no-known-names` skips that tier.
 
 The viewer runs the same pipeline on a dropped image, in a Web Worker so the page stays
 responsive, and draws what it found over the figure.
@@ -249,13 +313,17 @@ pixels.
 Not yet, or not well:
 
 - Circular trees.
-- A figure that holds several trees is read one region at a time.
+- A tree with the root on the right.
+- One tree drawn over several images, a figure continued on the next page: each image is a
+  reading of its own, and nothing joins them.
 - Labels that are PDF text laid over a picture are not in the picture: render the page with
   its text and crop to the figure.
-- Small figures in small type, with letters under about ten pixels tall, where words blur into
-  bars.
-- Lettering as heavy as the branches and set against them.
-- A tree with the root on the right.
+- Small type, with letters under about ten pixels tall: read at twice its size as well, and
+  still the weakest class.
+- Level lettering as heavy as the branches and set against them.
+- Node lines drawn a pixel or two apart, and names with a drawing of the specimen set
+  against them.
+- Names, when no list is given: see [OCR accuracy](#ocr-accuracy).
 
 ## Development
 
@@ -265,6 +333,8 @@ npm run test:web         # drives the built viewer in headless Chromium through 
 npm run bench            # benchmark against gold trees; see bench/README.md for supplying images
 npm run bench:strict     # the same, failing when a case expected identical is not
 npm run bench:holdout    # the gold sample: 278 more figures with gold trees
+npm run bench:causes     # after the two above: lost names by the step that lost them
+npm run bench:no-names   # both again with the name lists withheld, and the same tally
 npm run bench:census     # the corpus census, from a checkout named corpus beside this repository
 npm run bench:generate   # render synthetic figures in several styles for the benchmark
 npm run lint             # eslint, same style as the other Open Paleo repositories
@@ -272,7 +342,7 @@ npm run typecheck
 npm run spellcheck
 ```
 
-The three benchmark commands spread their cases over several processes, one fewer than the
+The benchmark commands spread their cases over several processes, one fewer than the
 machine has cores and eight at most; `-- --jobs=N` sets the number, and `-- --only=text` keeps
 the cases whose names hold that text.
 

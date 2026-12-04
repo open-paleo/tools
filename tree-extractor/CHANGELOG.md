@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- README: a section on OCR accuracy, which says to give the tool a name list and what the
+  difference is (9,689 of 9,960 names with the paper's list, 8,754 without); what the tool
+  handles and what it does not brought up to date; the census run again.
 - Without a name list, a read below the bar for the known taxa is still taken for a known
   name in two cases where the way it differs is how the engine misreads: the read begins
   with a small letter and is the name without its capital, or it differs from the name
