@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.24.0 (2026-12-04)
+
 - A row of text that took in a support value, its tip's node and the tip's branch is cut
   back to the name (`rows-cut-at-branches`): the tip stood inside the row that names it and
   was paired with nothing. A branch that begins on a node's line is also kept where a disc
