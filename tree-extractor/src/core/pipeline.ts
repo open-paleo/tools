@@ -3218,7 +3218,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     recordStep("segments, extract");
     trimBranchesAtCorners(horizontals, keptVerticals, thickness, glyphHeight);
     // Two nodes' verticals standing end to end, a line width apart, are one line with a jog.
-    const jogs = splitJoggedVerticals(keptVerticals, horizontals, lineArt, thickness, Math.max(4, Math.round(glyphHeight / 2)));
+    const jogs = splitJoggedVerticals(keptVerticals, horizontals, lineArt, thickness, Math.max(4, Math.round(glyphHeight / 2)), everyInk);
     const verticals = jogs.verticals;
 
     const chartStrips: ChartStripFind = parameters.chartStrips ? removeChartStrips(horizontals, verticals, image.width, image.height, glyphHeight, thickness) : { issues: [], axisRules: [], axisTicks: [] };

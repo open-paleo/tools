@@ -1969,6 +1969,63 @@ function findLineMiddle(lineArt: Mask, box: Box, y: number, widest: number): num
 }
 
 /**
+ * Whether a row is ink all the way from one column to another.
+ *
+ * @param ink - Dark ink.
+ * @param from - First column.
+ * @param to - Last column.
+ * @param y - The row.
+ * @returns Whether every pixel between is set.
+ */
+function isInkedAcross(ink: Mask, from: number, to: number, y: number): boolean
+{
+    for (let x = from; x <= to; x++)
+    {
+        if (ink.data[y * ink.width + x] !== 1)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Finds how far down one line runs beside another: the row after the last in which it has
+ * ink and there is white between the two.
+ *
+ * @param ink - Dark ink with no gap closed.
+ * @param upper - Column of the first line's middle.
+ * @param lower - Column of the second line's middle, to the right.
+ * @param from - Row to begin at.
+ * @param to - Row to stop before.
+ * @returns The row the first line ends at, or the row begun at when it does not run on.
+ */
+function findSideBySideFoot(ink: Mask, upper: number, lower: number, from: number, to: number): number
+{
+    let foot = from;
+
+    for (let y = from; y < to; y++)
+    {
+        let white = false;
+
+        for (let x = upper + 1; x < lower; x++)
+        {
+            white = white || ink.data[y * ink.width + x] !== 1;
+        }
+
+        if (ink.data[y * ink.width + upper] !== 1 || !white)
+        {
+            break;
+        }
+
+        foot = y + 1;
+    }
+
+    return foot;
+}
+
+/**
  * Splits a vertical that is two verticals standing end to end, a line width apart. In a
  * pectinate tree drawn tightly, the step from one node to the next can be as short as the
  * line is thick: the two nodes' verticals then make one line with a jog in it, and the trace
@@ -1982,9 +2039,10 @@ function findLineMiddle(lineArt: Mask, box: Box, y: number, widest: number): num
  * @param lineArt - Line ink.
  * @param thickness - Line thickness.
  * @param shortest - Shortest part worth splitting off.
+ * @param drawnInk - Dark ink with no gap closed, in which two lines side by side stay two.
  * @returns The verticals with jogged ones split, and a connector for each jog.
  */
-export function splitJoggedVerticals(verticals: Array<Segment>, horizontals: Array<Segment>, lineArt: Mask, thickness: number, shortest: number): JogSplit
+export function splitJoggedVerticals(verticals: Array<Segment>, horizontals: Array<Segment>, lineArt: Mask, thickness: number, shortest: number, drawnInk: Mask = lineArt): JogSplit
 {
     const result: JogSplit = { verticals: [], connectors: [] };
     const widest = Math.max(2, Math.round(thickness) + 1);
@@ -2075,9 +2133,40 @@ export function splitJoggedVerticals(verticals: Array<Segment>, horizontals: Arr
         const half = Math.max(1, Math.round(thickness / 2));
         const top: Box = { x0: Math.round(upper - thickness / 2), y0: box.y0, x1: Math.round(upper + thickness / 2) + 1, y1: jogY };
         const bottom: Box = { x0: Math.round(lower - thickness / 2), y0: jogY, x1: Math.round(lower + thickness / 2) + 1, y1: box.y1 };
+
+        // The upper line may run on beside the lower with a hairline of white between, and
+        // step into it further down: it then ends at that step, where the line before can
+        // still step into it below the lower one's top (Novas 2012, a node line cut 56 pixels
+        // short lost the step into it and with it its tip).
+        const foot = findSideBySideFoot(drawnInk, Math.round(upper), Math.round(lower), jogY, box.y1);
+        let stepY = jogY;
+        let stepX = top.x0;
+        let stepEnd = bottom.x1;
+
+        // A step is as thick as a line and the upper line ends at it: a disc drawn where the
+        // two meet is a node's mark, and the line was read rightly without this (Foth 2017).
+        let stepRows = 0;
+
+        while (foot + stepRows < box.y1 && stepRows <= thickness + 2 && isInkedAcross(drawnInk, Math.round(upper), Math.round(lower), foot + stepRows))
+        {
+            stepRows++;
+        }
+
+        const ends = foot + stepRows + 1 >= drawnInk.height || drawnInk.data[(foot + stepRows + 1) * drawnInk.width + Math.round(upper)] !== 1;
+
+        if (foot > jogY + thickness && stepRows >= 1 && stepRows <= thickness + 2 && ends)
+        {
+            // The step is the rows after the foot; it runs between the two lines' middles,
+            // clear of the lines that stand as close on either side.
+            stepY = Math.min(box.y1 - half - 1, foot + half);
+            top.y1 = stepY + half + 1;
+            stepX = Math.round(upper);
+            stepEnd = Math.round(lower) + 1;
+        }
+
         result.verticals.push({ id: vertical.id, orientation: "vertical", box: top });
         result.verticals.push({ id: `${vertical.id}j`, orientation: "vertical", box: bottom });
-        result.connectors.push({ id: `${vertical.id}c`, orientation: "horizontal", box: { x0: top.x0, y0: jogY - half, x1: bottom.x1, y1: jogY + half + 1 } });
+        result.connectors.push({ id: `${vertical.id}c`, orientation: "horizontal", box: { x0: stepX, y0: stepY - half, x1: stepEnd, y1: stepY + half + 1 } });
     }
 
     return result;
@@ -2166,6 +2255,22 @@ export function findShortConnectors(lineInk: Mask, verticals: Array<Segment>, ho
         return false;
     }
 
+    // Whether another vertical stands between two over rows they share.
+    function hasLineBetween(left: Segment, right: Segment, top: number, bottom: number): boolean
+    {
+        for (const other of verticals)
+        {
+            const middle = (other.box.x0 + other.box.x1) / 2;
+
+            if (other !== left && other !== right && middle > left.box.x1 - 1 && middle < right.box.x0 + 1 && other.box.y0 < bottom && other.box.y1 > top)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     for (const left of verticals)
     {
         // A riser with a stem and no branch of its own is looked across further: its two
@@ -2199,7 +2304,8 @@ export function findShortConnectors(lineInk: Mask, verticals: Array<Segment>, ho
             const top = Math.max(left.box.y0, right.box.y0);
             const bottom = Math.min(left.box.y1, right.box.y1);
 
-            if (bottom - top < thickness)
+            // A third line standing between the two is what each steps into.
+            if (bottom - top < thickness || (stepsOnly && hasLineBetween(left, right, top, bottom)))
             {
                 continue;
             }
@@ -2222,7 +2328,7 @@ export function findShortConnectors(lineInk: Mask, verticals: Array<Segment>, ho
 
                 for (let x = touching ? left.box.x1 - 2 : left.box.x1; x < (touching ? right.box.x0 + 2 : right.box.x0) && inked; x++)
                 {
-                    inked = (gap > maxGap ? fullInk.data : data)[y * width + x] === 1;
+                    inked = (gap > maxGap || touching ? fullInk.data : data)[y * width + x] === 1;
                 }
 
                 if (inked && runStart < 0)
@@ -2244,7 +2350,12 @@ export function findShortConnectors(lineInk: Mask, verticals: Array<Segment>, ho
 
                     if (!isCovered(left.box.x1, right.box.x0, center) && (!stepsOnly || atEnd))
                     {
-                        between.push({ id: "", orientation: "horizontal", box: { x0: left.box.x0, y0: center - half, x1: right.box.x1, y1: center + half + 1 } });
+                        // Between two lines that touch, the step runs from one's middle to the
+                        // other's: a third may stand as close on either side.
+                        const from = touching ? Math.round((left.box.x0 + left.box.x1) / 2) : left.box.x0;
+                        const to = touching ? Math.round((right.box.x0 + right.box.x1) / 2) + 1 : right.box.x1;
+
+                        between.push({ id: "", orientation: "horizontal", box: { x0: from, y0: center - half, x1: to, y1: center + half + 1 } });
                     }
 
                     runStart = -1;

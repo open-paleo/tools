@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Box, Mask, Segment } from "../src/core/types.ts";
-import { extractSegments, findShortConnectors } from "../src/core/segments.ts";
+import { extractSegments, findShortConnectors, splitJoggedVerticals } from "../src/core/segments.ts";
 
 /**
  * Sets a rectangle of a mask.
@@ -235,7 +235,35 @@ test("a step is found between two node lines whose boxes touch", () =>
     const steps = findShortConnectors(lineArt, verticals, [], 2, 5, 1, true, 2, 5);
 
     assert.equal(steps.length, 1);
-    assert.equal(steps[0].box.x0, 100);
-    assert.equal(steps[0].box.x1, 111);
+    // From the middle of one line to the middle of the other.
+    assert.equal(steps[0].box.x0, 103);
+    assert.equal(steps[0].box.x1, 110);
     assert.ok(steps[0].box.y0 >= 140 && steps[0].box.y1 <= 152);
+});
+
+test("the upper of two node lines side by side runs on to the step at its foot", () =>
+{
+    // Two lines 4 pixels broad, 2 apart: the first steps into the second at its foot, 70
+    // rows below the second's top. The line art has the white between them closed.
+    const drawn: Mask = { width: 300, height: 300, data: new Uint8Array(300 * 300) };
+
+    fill(drawn, 100, 50, 104, 150);
+    fill(drawn, 106, 80, 110, 250);
+    fill(drawn, 100, 148, 110, 150);
+    fill(drawn, 106, 80, 200, 84);
+
+    const lineArt: Mask = { width: 300, height: 300, data: new Uint8Array(drawn.data) };
+
+    fill(lineArt, 100, 80, 110, 150);
+
+    const verticals: Array<Segment> = [{ id: "v1", orientation: "vertical", box: { x0: 100, y0: 50, x1: 110, y1: 250 } }];
+    const branches: Array<Segment> = [{ id: "h1", orientation: "horizontal", box: { x0: 106, y0: 80, x1: 200, y1: 84 } }];
+    const cut = splitJoggedVerticals(verticals, branches, lineArt, 4, 4);
+    const whole = splitJoggedVerticals(verticals, branches, lineArt, 4, 4, drawn);
+
+    assert.equal(cut.verticals.length, 2);
+    assert.ok(cut.verticals[0].box.y1 < 90);
+    assert.equal(whole.verticals.length, 2);
+    assert.ok(whole.verticals[0].box.y1 >= 148);
+    assert.ok(whole.connectors[0].box.y0 <= 149 && whole.connectors[0].box.y1 >= 149);
 });
