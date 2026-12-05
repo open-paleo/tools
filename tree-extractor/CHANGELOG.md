@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Time trees whose tips' ranges are thick solid bars: the node of two sister tips, shorter
+  than the bars let an upright be, is found where it stands against a bar's end and past it
+  by its own breadth; and the step between two successive node lines is found where the
+  lines stand so close that their boxes touch.
 - Where one row of text ran from a number by a node over the upright of a pair of tips to
   their names, on lines thick for the type: the upright is kept though it stands inside
   the row, when it is taller than the letters and turns a corner into a branch at each

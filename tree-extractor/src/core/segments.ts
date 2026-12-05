@@ -764,6 +764,136 @@ function findCorner(vertical: Box, atBottom: boolean, horizontals: Array<Box>): 
 }
 
 /**
+ * The longest upright run of a mask in one column of a box.
+ */
+type ColumnRun = {
+    /**
+     * First row of the run, or -1 when the column is empty.
+     */
+    y0: number;
+
+    /**
+     * Row after the run's last.
+     */
+    y1: number;
+};
+
+/**
+ * Finds the longest run of a mask in one column of a box.
+ *
+ * @param mask - The mask.
+ * @param box - The box.
+ * @param x - The column.
+ * @returns The run.
+ */
+function findColumnRun(mask: Mask, box: Box, x: number): ColumnRun
+{
+    const best: ColumnRun = { y0: -1, y1: -1 };
+    let start = -1;
+
+    for (let y = box.y0; y <= box.y1; y++)
+    {
+        const set = y < box.y1 && mask.data[y * mask.width + x] === 1;
+
+        if (set && start < 0)
+        {
+            start = y;
+        }
+
+        if (!set && start >= 0)
+        {
+            if (y - start > best.y1 - best.y0)
+            {
+                best.y0 = start;
+                best.y1 = y;
+            }
+
+            start = -1;
+        }
+    }
+
+    return best;
+}
+
+/**
+ * Finds the uprights that stand against solid bars, in a shape of upright runs too broad to
+ * be a line: the short node of two tips whose ranges are bars, drawn at the bars' ends and one
+ * piece of ink with them (Novas 2012, a node 24 pixels tall whose lower bar begins on it). Columns whose runs begin and end together are one
+ * stretch; a stretch at least twice as tall as broad that stands out by its own breadth or more
+ * above or below each stretch beside it is an upright. The rounded end of a bar is shorter
+ * than the bar and stands out nowhere.
+ *
+ * @param mask - Upright runs of the line art.
+ * @param box - Box of one connected shape of the mask.
+ * @returns Boxes of the uprights.
+ */
+function findUprightsBesideBars(mask: Mask, box: Box): Array<Box>
+{
+    const stretches = new Array<Box>();
+    let current: Box | null = null;
+
+    for (let x = box.x0; x < box.x1; x++)
+    {
+        const run = findColumnRun(mask, box, x);
+
+        if (current !== null && run.y0 >= 0 && Math.abs(run.y0 - current.y0) <= 1 && Math.abs(run.y1 - current.y1) <= 1)
+        {
+            current.x1 = x + 1;
+            continue;
+        }
+
+        current = run.y0 < 0 ? null : { x0: x, y0: run.y0, x1: x + 1, y1: run.y1 };
+
+        if (current !== null)
+        {
+            stretches.push(current);
+        }
+    }
+
+    const uprights = new Array<Box>();
+    let barred = false;
+
+    // The shape holds a bar, a stretch twice as long as tall: the outline of a drawing set
+    // beside a name has stretches that stand out too.
+    for (const stretch of stretches)
+    {
+        barred = barred || stretch.x1 - stretch.x0 >= 2 * (stretch.y1 - stretch.y0);
+    }
+
+    for (let index = 0; barred && index < stretches.length; index++)
+    {
+        const stretch = stretches[index];
+        let stands = stretch.y1 - stretch.y0 >= 2 * (stretch.x1 - stretch.x0);
+        let beside = 0;
+
+        for (const other of [stretches[index - 1], stretches[index + 1]])
+        {
+            if (other === undefined || (other.x1 !== stretch.x0 && other.x0 !== stretch.x1))
+            {
+                continue;
+            }
+
+            // By its own breadth at least: the end of a bar drawn in outline stands out by
+            // the outline's thickness (Sanchez-Fenollosa 2026, 3 pixels).
+            const least = Math.max(3, stretch.x1 - stretch.x0);
+            const over = stretch.y0 <= other.y0 - least;
+            const under = stretch.y1 >= other.y1 + least;
+
+            // Out on one side only: the head of an arrow at a bar's end is out on both.
+            beside++;
+            stands = stands && over !== under;
+        }
+
+        if (stands && beside > 0)
+        {
+            uprights.push(stretch);
+        }
+    }
+
+    return uprights;
+}
+
+/**
  * Whether the ink turns a corner at one end of a vertical: a solid band as thick as the
  * vertical is broad runs on from its column for twice that breadth, in the end's last rows.
  * A tip's branch a letter or two long is clipped away by the margin of its own name and is
@@ -1529,6 +1659,8 @@ function dropVerticalBreadth(horizontalMask: Mask, lineArt: Mask, shortest: numb
  * @param textRows - Boxes of text rows; horizontals are clipped out of them and verticals inside
  * them are dropped.
  * @param knownLines - Ink known for line by its color, which a text row does not clip.
+ * @param shortVerticalRun - A shorter run to look for uprights with as well, where solid bars
+ *   made the shortest upright longer than a node of two tips; 0 for none.
  * @returns The segments found.
  */
 export function extractSegments(
@@ -1544,6 +1676,7 @@ export function extractSegments(
     letterRows: Array<Box> | null = null,
     reachRows: Array<Box> | null = null,
     knownLines: Mask | null = null,
+    shortVerticalRun = 0,
 ): SegmentSet
 {
     const horizontalMask = dropVerticalBreadth(createDirectionalRunMask(lineArt, minHorizontalRun, true), lineArt, minHorizontalRun);
@@ -1597,6 +1730,47 @@ export function extractSegments(
     }
 
     const verticalBoxes = new Array<Box>();
+
+    // Where solid bars set the shortest upright, the node of two tips a row apart is shorter
+    // than that and is looked for again with the shorter run, where it stands against a
+    // bar's end.
+    if (shortVerticalRun > 0 && shortVerticalRun < minVerticalRun)
+    {
+        const shortMask = createDirectionalRunMask(lineArt, shortVerticalRun, false);
+
+        for (const component of findConnectedComponents(shortMask).components)
+        {
+            const whole = component.box;
+            let found = findUprightsBesideBars(shortMask, whole);
+
+            // Or it stands a pixel or two clear of the bars, with their ends just after it.
+            if (whole.y1 - whole.y0 >= 2 * (whole.x1 - whole.x0))
+            {
+                let barred = 0;
+
+                for (let x = whole.x1; x < Math.min(shortMask.width, whole.x1 + 4); x++)
+                {
+                    const run = findColumnRun(shortMask, { x0: x, y0: Math.max(0, whole.y0 - 2 * shortVerticalRun), x1: x + 1, y1: Math.min(shortMask.height, whole.y1 + 2 * shortVerticalRun) }, x);
+
+                    // A run that begins and ends with the upright is the bar this upright is
+                    // the end of, where bars are drawn in outline (Sanchez-Fenollosa 2026).
+                    const own = Math.abs(run.y0 - whole.y0) <= 3 && Math.abs(run.y1 - whole.y1) <= 3;
+
+                    barred += run.y0 >= 0 && run.y0 < whole.y1 && run.y1 > whole.y0 && !own ? 1 : 0;
+                }
+
+                found = barred >= 2 ? [whole] : [];
+            }
+
+            for (const upright of found)
+            {
+                if (upright.y1 - upright.y0 < minVerticalRun && upright.x1 - upright.x0 >= 3 && upright.x1 - upright.x0 <= shortVerticalRun && !isInsideAny(upright, letterRows ?? textRows))
+                {
+                    verticalBoxes.push(upright);
+                }
+            }
+        }
+    }
 
     for (const component of findConnectedComponents(createDirectionalRunMask(lineArt, minVerticalRun, false)).components)
     {
@@ -2011,7 +2185,13 @@ export function findShortConnectors(lineInk: Mask, verticals: Array<Segment>, ho
             const broad = stepsOnly && Math.min(left.box.x1 - left.box.x0, right.box.x1 - right.box.x0) >= 0.75 * thickness;
             const limit = Math.max(maxGap, bare ? bareGap : 0, broad ? broadGap : 0);
 
-            if (left === right || gap < 1 || gap > limit || (stepsOnly && hasStem(right)))
+            // Two such lines may also stand so close that their boxes touch, with a hairline
+            // of white between them where they run side by side and none at the step (Novas
+            // 2012, node lines 5 pixels apart). The ink is then looked at two pixels to each
+            // side of where they meet.
+            const touching = broad && gap < 1 && gap >= -2 && right.box.x0 > left.box.x0 + 2;
+
+            if (left === right || (gap < 1 && !touching) || gap > limit || (stepsOnly && hasStem(right)))
             {
                 continue;
             }
@@ -2040,7 +2220,7 @@ export function findShortConnectors(lineInk: Mask, verticals: Array<Segment>, ho
             {
                 let inked = y < bottom;
 
-                for (let x = left.box.x1; x < right.box.x0 && inked; x++)
+                for (let x = touching ? left.box.x1 - 2 : left.box.x1; x < (touching ? right.box.x0 + 2 : right.box.x0) && inked; x++)
                 {
                     inked = (gap > maxGap ? fullInk.data : data)[y * width + x] === 1;
                 }

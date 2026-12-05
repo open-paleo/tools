@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Box, Mask } from "../src/core/types.ts";
-import { extractSegments } from "../src/core/segments.ts";
+import type { Box, Mask, Segment } from "../src/core/types.ts";
+import { extractSegments, findShortConnectors } from "../src/core/segments.ts";
 
 /**
  * Sets a rectangle of a mask.
@@ -152,4 +152,90 @@ test("the upright of a pair of tips is kept inside a row of text that ran over i
     }
 
     assert.equal(uprights, 1);
+});
+
+/**
+ * Line art of two tips whose ranges are bars 16 pixels thick, on a node 26 pixels tall: the
+ * stem, the node's line, the branch to the upper bar, and the lower bar beginning on the line.
+ *
+ * @param outlined - Whether to draw instead one bar whose end stands 3 pixels over it, as the
+ *   end of a bar in outline does.
+ * @returns The line art.
+ */
+function createBarPair(outlined: boolean): Mask
+{
+    const lineArt: Mask = { width: 400, height: 200, data: new Uint8Array(400 * 200) };
+
+    if (outlined)
+    {
+        fill(lineArt, 100, 77, 105, 99);
+        fill(lineArt, 105, 80, 250, 96);
+
+        return lineArt;
+    }
+
+    fill(lineArt, 20, 85, 100, 90);
+    fill(lineArt, 100, 70, 105, 96);
+    fill(lineArt, 100, 70, 200, 75);
+    fill(lineArt, 200, 64, 260, 80);
+    fill(lineArt, 105, 86, 180, 102);
+
+    return lineArt;
+}
+
+/**
+ * Counts the uprights of a set that are shorter than a length.
+ *
+ * @param verticals - The uprights.
+ * @param length - The length.
+ * @returns How many are shorter.
+ */
+function countShortUprights(verticals: Array<Segment>, length: number): number
+{
+    let count = 0;
+
+    for (const vertical of verticals)
+    {
+        count += vertical.box.y1 - vertical.box.y0 < length ? 1 : 0;
+    }
+
+    return count;
+}
+
+test("a node shorter than the bars allow is found where it stands against a bar's end", () =>
+{
+    const without = extractSegments(createBarPair(false), 20, 36);
+    const withShort = extractSegments(createBarPair(false), 20, 36, 0, 0, null, 0, [], 0.4, null, null, null, 10);
+
+    assert.equal(without.verticals.length, 0);
+    assert.equal(countShortUprights(withShort.verticals, 36), 1);
+    assert.deepEqual(withShort.verticals[0].box, { x0: 100, y0: 70, x1: 105, y1: 96 });
+});
+
+test("the end of a bar drawn in outline is no node", () =>
+{
+    const set = extractSegments(createBarPair(true), 20, 36, 0, 0, null, 0, [], 0.4, null, null, null, 10);
+
+    assert.equal(set.verticals.length, 0);
+});
+
+test("a step is found between two node lines whose boxes touch", () =>
+{
+    const lineArt: Mask = { width: 300, height: 300, data: new Uint8Array(300 * 300) };
+
+    // Two lines 5 pixels broad with a pixel of white between, joined at the foot of the first.
+    fill(lineArt, 100, 50, 105, 150);
+    fill(lineArt, 106, 100, 111, 250);
+    fill(lineArt, 100, 145, 111, 150);
+
+    const verticals = [
+        { id: "v1", orientation: "vertical" as const, box: { x0: 100, y0: 50, x1: 106, y1: 150 } },
+        { id: "v2", orientation: "vertical" as const, box: { x0: 106, y0: 100, x1: 111, y1: 250 } },
+    ];
+    const steps = findShortConnectors(lineArt, verticals, [], 2, 5, 1, true, 2, 5);
+
+    assert.equal(steps.length, 1);
+    assert.equal(steps[0].box.x0, 100);
+    assert.equal(steps[0].box.x1, 111);
+    assert.ok(steps[0].box.y0 >= 140 && steps[0].box.y1 <= 152);
 });

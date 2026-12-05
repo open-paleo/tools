@@ -3187,6 +3187,8 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
         letterRows,
         reachRows,
         knownLines,
+        // Bars half again as thick as the lines or more set the shortest upright.
+        Math.round(1.5 * thickest) + 1 > 2 * Math.max(parameters.minVerticalRun, 2 * thickness) ? Math.max(parameters.minVerticalRun, 2 * thickness) : 0,
     );
     // A sliver a few pixels wide and tall beside a vertical is its rounded end or a stray edge,
     // and would take the attachment of a branch that belongs to the vertical.
