@@ -262,3 +262,13 @@ test("matchName: a name of two letters read with a small L for its i is that nam
     assert.equal(matchName("Yl", ["Neovenator", "Tawa", "Yixianornis"])?.accepted, false);
 });
 // cspell:enable
+
+test("a short word read after a specimen's number is set aside when the rest is the name", () =>
+{
+    const names = ["UA 31", "R4947", "0210+5406", "1930"];
+    const match = matchName("UA31 LR", names);
+
+    assert.equal(match?.name, "UA 31");
+    assert.equal(match?.accepted, true);
+    assert.equal(matchName("AF", names)?.accepted, false);
+});

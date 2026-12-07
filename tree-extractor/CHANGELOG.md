@@ -13,6 +13,9 @@
 - A node line shorter than the shortest upright is found where it stands against its
   parent's line and reaches below it; and a range bar that turns the corner of a node's
   line is no longer taken for the rule of a stage chart and removed.
+- A name read with a word of one or two characters after it, as a drawing set after a
+  specimen's number reads, matches when the rest of the read is the name exactly, spaces
+  aside.
 - Where one row of text ran from a number by a node over the upright of a pair of tips to
   their names, on lines thick for the type: the upright is kept though it stands inside
   the row, when it is taller than the letters and turns a corner into a branch at each

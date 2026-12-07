@@ -271,6 +271,11 @@ export function matchName(text: string, names: Array<string>): NameMatch | null
     const bare = lead === null ? null : lead[1];
     // A name of two letters read with its i as a small L or a 1, which is half of it.
     const pair = target.length === 2 ? target.replace(/[l1]/g, "i") : null;
+    // A drawing set after a specimen's number reads as a word of a letter or two after it:
+    // the read without that word, spaces aside, is then the name itself or it is nothing
+    // (Penkalski 2018, a skull after a number of four characters).
+    const tail = /^(.{3,}) \S{1,2}$/.exec(target);
+    const trimmed = tail === null ? null : tail[1].replace(/ /g, "");
 
     for (const name of names)
     {
@@ -283,6 +288,11 @@ export function matchName(text: string, names: Array<string>): NameMatch | null
         }
 
         if (pair !== null && pair !== target && pair === normalized)
+        {
+            score = Math.max(score, 1 - lookalikePenalty);
+        }
+
+        if (trimmed !== null && trimmed === normalized.replace(/ /g, ""))
         {
             score = Math.max(score, 1 - lookalikePenalty);
         }
