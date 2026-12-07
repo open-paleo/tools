@@ -942,7 +942,13 @@ export function removeChartStrips(horizontals: Array<Segment>, verticals: Array<
             const meets = box.x0 <= rule.box.x1 + slack && box.x1 >= rule.box.x0 - slack && box.y1 >= rule.box.y0 - slack && box.y0 <= rule.box.y1 + slack;
             const beyond = atTop ? box.y1 - rule.box.y1 : rule.box.y0 - box.y0;
 
-            if (meets && beyond > reach)
+            // Or the rule begins at the top of a node's line, turning its corner: the range
+            // bar of the tree's first tip, as long as a rule (Novas 2012, whose node line
+            // goes on 29 pixels past the bar).
+            const corner = Math.abs((box.x0 + box.x1) / 2 - rule.box.x0) <= slack + thickness
+                && (atTop ? box.y0 >= rule.box.y0 - slack : box.y1 <= rule.box.y1 + slack) && beyond > 1.5 * glyphHeight;
+
+            if (meets && (beyond > reach || corner))
             {
                 return true;
             }

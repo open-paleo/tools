@@ -10,6 +10,9 @@
   foot and is no longer cut at the lower one's top, so the line before can step into it;
   the step between two lines that touch is looked for in ink with no gap closed, and none
   is made between two lines with a third standing between them.
+- A node line shorter than the shortest upright is found where it stands against its
+  parent's line and reaches below it; and a range bar that turns the corner of a node's
+  line is no longer taken for the rule of a stage chart and removed.
 - Where one row of text ran from a number by a node over the upright of a pair of tips to
   their names, on lines thick for the type: the upright is kept though it stands inside
   the row, when it is taller than the letters and turns a corner into a branch at each

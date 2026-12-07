@@ -825,11 +825,12 @@ function findColumnRun(mask: Mask, box: Box, x: number): ColumnRun
  *
  * @param mask - Upright runs of the line art.
  * @param box - Box of one connected shape of the mask.
+ * @param longRun - Length from which a narrow stretch is a node's line.
  * @returns Boxes of the uprights.
  */
-function findUprightsBesideBars(mask: Mask, box: Box): Array<Box>
+function findUprightsBesideBars(mask: Mask, box: Box, longRun: number): Array<Box>
 {
-    const stretches = new Array<Box>();
+    const found = new Array<Box>();
     let current: Box | null = null;
 
     for (let x = box.x0; x < box.x1; x++)
@@ -846,7 +847,18 @@ function findUprightsBesideBars(mask: Mask, box: Box): Array<Box>
 
         if (current !== null)
         {
-            stretches.push(current);
+            found.push(current);
+        }
+    }
+
+    // A column or two between two lines, where their ink runs together, is neither.
+    const stretches = new Array<Box>();
+
+    for (const stretch of found)
+    {
+        if (stretch.x1 - stretch.x0 > 2)
+        {
+            stretches.push(stretch);
         }
     }
 
@@ -860,15 +872,18 @@ function findUprightsBesideBars(mask: Mask, box: Box): Array<Box>
         barred = barred || stretch.x1 - stretch.x0 >= 2 * (stretch.y1 - stretch.y0);
     }
 
-    for (let index = 0; barred && index < stretches.length; index++)
+    for (let index = 0; index < stretches.length; index++)
     {
         const stretch = stretches[index];
         let stands = stretch.y1 - stretch.y0 >= 2 * (stretch.x1 - stretch.x0);
         let beside = 0;
+        // Or it stands against the node line before it, which steps into it (Novas 2012, the
+        // node of two tips 5 pixels from its parent's line).
+        let lined = false;
 
         for (const other of [stretches[index - 1], stretches[index + 1]])
         {
-            if (other === undefined || (other.x1 !== stretch.x0 && other.x0 !== stretch.x1))
+            if (other === undefined || (Math.abs(other.x1 - stretch.x0) > 2 && Math.abs(other.x0 - stretch.x1) > 2))
             {
                 continue;
             }
@@ -882,9 +897,10 @@ function findUprightsBesideBars(mask: Mask, box: Box): Array<Box>
             // Out on one side only: the head of an arrow at a bar's end is out on both.
             beside++;
             stands = stands && over !== under;
+            lined = lined || (other.x1 <= stretch.x0 && under && other.y1 - other.y0 >= longRun && other.y1 - other.y0 >= 4 * (other.x1 - other.x0));
         }
 
-        if (stands && beside > 0)
+        if (stands && beside > 0 && (barred || lined))
         {
             uprights.push(stretch);
         }
@@ -1741,10 +1757,10 @@ export function extractSegments(
         for (const component of findConnectedComponents(shortMask).components)
         {
             const whole = component.box;
-            let found = findUprightsBesideBars(shortMask, whole);
+            let found = findUprightsBesideBars(shortMask, whole, minVerticalRun);
 
             // Or it stands a pixel or two clear of the bars, with their ends just after it.
-            if (whole.y1 - whole.y0 >= 2 * (whole.x1 - whole.x0))
+            if (found.length === 0 && whole.y1 - whole.y0 >= 2 * (whole.x1 - whole.x0))
             {
                 let barred = 0;
 

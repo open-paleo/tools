@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Box, Mask, Segment } from "../src/core/types.ts";
+import { removeChartStrips } from "../src/core/markers.ts";
 import { extractSegments, findShortConnectors, splitJoggedVerticals } from "../src/core/segments.ts";
 
 /**
@@ -266,4 +267,88 @@ test("the upper of two node lines side by side runs on to the step at its foot",
     assert.equal(whole.verticals.length, 2);
     assert.ok(whole.verticals[0].box.y1 >= 148);
     assert.ok(whole.connectors[0].box.y0 <= 149 && whole.connectors[0].box.y1 >= 149);
+});
+
+/**
+ * Whether a set holds an upright with a given box.
+ *
+ * @param verticals - The uprights.
+ * @param box - The box looked for.
+ * @returns Whether one has it.
+ */
+function hasUpright(verticals: Array<Segment>, box: Box): boolean
+{
+    for (const vertical of verticals)
+    {
+        if (vertical.box.x0 === box.x0 && vertical.box.y0 === box.y0 && vertical.box.x1 === box.x1 && vertical.box.y1 === box.y1)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+test("a short node line is found where it stands against its parent's line and reaches below it", () =>
+{
+    const lineArt: Mask = { width: 300, height: 300, data: new Uint8Array(300 * 300) };
+
+    // The parent's line, a column where the two run together, and the node's line.
+    fill(lineArt, 100, 50, 105, 150);
+    fill(lineArt, 105, 120, 106, 150);
+    fill(lineArt, 106, 120, 111, 180);
+
+    const without = extractSegments(lineArt, 20, 80);
+    const withShort = extractSegments(lineArt, 20, 80, 0, 0, null, 0, [], 0.4, null, null, null, 10);
+    const node: Box = { x0: 106, y0: 120, x1: 111, y1: 180 };
+
+    assert.equal(hasUpright(without.verticals, node), false);
+    assert.equal(hasUpright(withShort.verticals, node), true);
+});
+
+/**
+ * A rule 500 pixels long near the top of a figure with eight dividers standing on it.
+ *
+ * @returns The rule and the dividers.
+ */
+function createChart(): SegmentSetLike
+{
+    const horizontals: Array<Segment> = [{ id: "h1", orientation: "horizontal", box: { x0: 100, y0: 200, x1: 600, y1: 216 } }];
+    const verticals = new Array<Segment>();
+
+    for (let index = 0; index < 8; index++)
+    {
+        verticals.push({ id: `v${index + 1}`, orientation: "vertical", box: { x0: 150 + 50 * index, y0: 150, x1: 153 + 50 * index, y1: 200 } });
+    }
+
+    return { horizontals, verticals };
+}
+
+/**
+ * Horizontal and vertical segments.
+ */
+type SegmentSetLike = {
+    /**
+     * The horizontals.
+     */
+    horizontals: Array<Segment>;
+
+    /**
+     * The verticals.
+     */
+    verticals: Array<Segment>;
+};
+
+test("a bar that turns the corner of a node's line is not the rule of a stage chart", () =>
+{
+    const chart = createChart();
+
+    assert.equal(removeChartStrips(chart.horizontals, chart.verticals, 1000, 1000, 14, 5).issues.length, 1);
+
+    const tree = createChart();
+
+    tree.verticals.push({ id: "v9", orientation: "vertical", box: { x0: 96, y0: 205, x1: 101, y1: 245 } });
+
+    assert.equal(removeChartStrips(tree.horizontals, tree.verticals, 1000, 1000, 14, 5).issues.length, 0);
+    assert.equal(tree.horizontals.length, 1);
 });
