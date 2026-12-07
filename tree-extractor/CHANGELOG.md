@@ -16,6 +16,9 @@
 - A name read with a word of one or two characters after it, as a drawing set after a
   specimen's number reads, matches when the rest of the read is the name exactly, spaces
   aside.
+- Tips marked with a square of color: a square whose dashed outline lies over its corners
+  is read as a marker too; and a branch that ends at a marker ends there, joined to no
+  piece of line past the name and reaching no upright across it.
 - Where one row of text ran from a number by a node over the upright of a pair of tips to
   their names, on lines thick for the type: the upright is kept though it stands inside
   the row, when it is taller than the letters and turns a corner into a branch at each

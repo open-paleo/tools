@@ -352,3 +352,22 @@ test("a bar that turns the corner of a node's line is not the rule of a stage ch
     assert.equal(removeChartStrips(tree.horizontals, tree.verticals, 1000, 1000, 14, 5).issues.length, 0);
     assert.equal(tree.horizontals.length, 1);
 });
+
+test("a branch that ends at a tip's marker is joined to nothing past the name after it", () =>
+{
+    const lineArt: Mask = { width: 400, height: 200, data: new Uint8Array(400 * 200) };
+    const ink: Mask = { width: 400, height: 200, data: new Uint8Array(400 * 200) };
+
+    // A branch, a name in the 50 pixels after it, and a stroke of a drawing past the name.
+    fill(lineArt, 50, 100, 150, 103);
+    fill(lineArt, 200, 100, 215, 103);
+    fill(ink, 50, 100, 150, 103);
+    fill(ink, 200, 100, 215, 103);
+    fill(ink, 156, 94, 196, 108);
+
+    const joined = extractSegments(lineArt, 10, 20, 60, 0, ink, 14);
+    const held = extractSegments(lineArt, 10, 20, 60, 0, ink, 14, [], 0.4, null, null, null, 0, [{ x: 150, y: 101 }]);
+
+    assert.equal(joined.horizontals.length, 1);
+    assert.equal(held.horizontals.length, 2);
+});

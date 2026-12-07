@@ -3189,6 +3189,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
         knownLines,
         // Bars half again as thick as the lines or more set the shortest upright.
         Math.round(1.5 * thickest) + 1 > 2 * Math.max(parameters.minVerticalRun, 2 * thickness) ? Math.max(parameters.minVerticalRun, 2 * thickness) : 0,
+        squared.ends,
     );
     // A sliver a few pixels wide and tall beside a vertical is its rounded end or a stray edge,
     // and would take the attachment of a branch that belongs to the vertical.
@@ -3432,7 +3433,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // for a marker.
     const tipMarkers = slantedFigure ? keepShapesBeyond(findFatShapes(subtractMask(textInk, lineInk), Math.max(2, Math.round(thickness / 5))), traceSlantedTree(lineInk, thickness, glyphHeight, roughBoxes).result.tips, 2 * glyphHeight) : null;
     let slantedTrace = slantedFigure ? traceSlantedTree(lineInk, thickness, glyphHeight, roughBoxes, tipMarkers) : null;
-    let trace = slantedTrace === null ? traceRectangularTree(horizontals, verticals, tolerance, reach, labelBoxes, 3 * glyphHeight, labelRows, 1.5 * glyphHeight, connectors, flattened.lines >= wedgesForFarRows) : slantedTrace.result;
+    let trace = slantedTrace === null ? traceRectangularTree(horizontals, verticals, tolerance, reach, labelBoxes, 3 * glyphHeight, labelRows, 1.5 * glyphHeight, connectors, flattened.lines >= wedgesForFarRows, squared.ends) : slantedTrace.result;
     recordLap("trace");
     announce("Finding labels");
 

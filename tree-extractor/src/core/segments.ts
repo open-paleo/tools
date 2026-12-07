@@ -3,7 +3,7 @@
  * taken as the connected components of the mask of long runs in that direction only.
  */
 
-import type { Box, Mask, Segment } from "./types.ts";
+import type { Box, Mask, Point, Segment } from "./types.ts";
 import { createDirectionalRunMask, findConnectedComponents } from "./raster.ts";
 
 /**
@@ -764,6 +764,26 @@ function findCorner(vertical: Box, atBottom: boolean, horizontals: Array<Box>): 
 }
 
 /**
+ * Whether a level piece ends, on its right, at a point known to be the end of a tip's branch.
+ *
+ * @param piece - The piece.
+ * @param tipEnds - The known ends.
+ * @returns Whether it ends at one.
+ */
+function endsAtTipEnd(piece: Box, tipEnds: Array<Point>): boolean
+{
+    for (const end of tipEnds)
+    {
+        if (Math.abs(end.x - piece.x1) <= 3 && end.y >= piece.y0 - 2 && end.y < piece.y1 + 2)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * The longest upright run of a mask in one column of a box.
  */
 type ColumnRun = {
@@ -1025,9 +1045,11 @@ function standApart(ink: Mask, upper: Box, lower: Box, horizontals: Array<Box>):
  * @param crossing - Vertical boxes, for horizontals: a vertical that crosses the gap keeps the
  *   two pieces apart; null joins them all the same.
  * @param knownLines - Ink known for line, which a crossing vertical must be made of.
+ * @param tipEnds - Points known to be the ends of tips' branches, for horizontals: a piece
+ *   that ends on one is joined to nothing past it.
  * @returns Merged boxes and the number of gaps bridged.
  */
-function mergeCollinearBoxes(boxes: Array<Box>, alongX: boolean, maxGap: number, ink: Mask | null, window: number, gapInkShare: number, corners: Array<Box> | null = null, crossing: Array<Box> | null = null, knownLines: Mask | null = null): MergeResult
+function mergeCollinearBoxes(boxes: Array<Box>, alongX: boolean, maxGap: number, ink: Mask | null, window: number, gapInkShare: number, corners: Array<Box> | null = null, crossing: Array<Box> | null = null, knownLines: Mask | null = null, tipEnds: Array<Point> = []): MergeResult
 {
     // Whether a vertical stands in the gap between two level pieces and runs on a glyph's
     // half past them above and below. The gap is a glyph wider than the vertical: a branch
@@ -1095,6 +1117,14 @@ function mergeCollinearBoxes(boxes: Array<Box>, alongX: boolean, maxGap: number,
                 }
 
                 if (alongX && gap > 2 && crossing !== null && isCrossed(first, second))
+                {
+                    continue;
+                }
+
+                // A branch that ends at a tip's marker goes no further: the ink in the gap is
+                // the tip's name, and what lies past it a stroke of a drawing (Penkalski
+                // 2018, 5405).
+                if (alongX && gap > 2 && tipEnds.length > 0 && endsAtTipEnd(first, tipEnds))
                 {
                     continue;
                 }
@@ -1677,6 +1707,7 @@ function dropVerticalBreadth(horizontalMask: Mask, lineArt: Mask, shortest: numb
  * @param knownLines - Ink known for line by its color, which a text row does not clip.
  * @param shortVerticalRun - A shorter run to look for uprights with as well, where solid bars
  *   made the shortest upright longer than a node of two tips; 0 for none.
+ * @param tipEnds - Points known to be the ends of tips' branches.
  * @returns The segments found.
  */
 export function extractSegments(
@@ -1693,6 +1724,7 @@ export function extractSegments(
     reachRows: Array<Box> | null = null,
     knownLines: Mask | null = null,
     shortVerticalRun = 0,
+    tipEnds: Array<Point> = [],
 ): SegmentSet
 {
     const horizontalMask = dropVerticalBreadth(createDirectionalRunMask(lineArt, minHorizontalRun, true), lineArt, minHorizontalRun);
@@ -1855,7 +1887,7 @@ export function extractSegments(
     // with thick colored branches a number printed between two branches is such ink, and
     // joined the stub of a tip to a branch a hundred pixels to its left, across the vertical
     // between them (Cau 2018); there a vertical that crosses the gap keeps the two apart.
-    const mergedHorizontals = mergeCollinearBoxes(pieces, true, maxGap, ink, Math.round(window / 2), gapInkShare, null, knownLines === null ? null : verticalBoxes, knownLines);
+    const mergedHorizontals = mergeCollinearBoxes(pieces, true, maxGap, ink, Math.round(window / 2), gapInkShare, null, knownLines === null ? null : verticalBoxes, knownLines, tipEnds);
     const mergedVerticals = mergeCollinearBoxes(verticalBoxes, false, maxVerticalGap, ink, Math.round(window / 2), gapInkShare, mergedHorizontals.boxes);
     mergedVerticals.bridged += joinVerticalsAcrossText(mergedVerticals.boxes, textRows, mergedHorizontals.boxes, ink);
 

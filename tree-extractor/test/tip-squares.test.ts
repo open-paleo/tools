@@ -110,3 +110,32 @@ test("a few squares of color are left as they are", () =>
 
     assert.equal(drawSquareMarkers(image, 140, 14).image, image);
 });
+
+test("a square whose dashed outline lies over its corners is still a marker, and its branch's end is given", () =>
+{
+    const image = createImage(400, 400);
+
+    fill(image, 40, 30, 43, 370, [0, 0, 0]);
+
+    for (let tip = 0; tip < 8; tip++)
+    {
+        const top = 30 + 44 * tip;
+
+        fill(image, 40, 41 + 44 * tip, 200, 44 + 44 * tip, [0, 0, 0]);
+        drawSquare(image, 200, top);
+
+        // Dashes of the outline over the four corner pixels of the color.
+        for (const x of [202, 203, 212, 213])
+        {
+            fill(image, x, top + 2, x + 1, top + 5, [0, 0, 0]);
+            fill(image, x, top + 19, x + 1, top + 22, [0, 0, 0]);
+        }
+    }
+
+    const result = drawSquareMarkers(image, 140, 14);
+
+    assert.equal(result.markers, 8);
+    assert.equal(result.ends.length, 8);
+    assert.ok(Math.abs(result.ends[0].y - 42) <= 1);
+    assert.ok(result.ends[0].x > 200 && result.ends[0].x < 216);
+});

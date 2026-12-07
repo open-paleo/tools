@@ -4,7 +4,7 @@
  * horizontal leaving it to the right is a child, so polytomies need no special handling.
  */
 
-import type { Box, BranchRecord, QcIssue, RejectedVertical, Segment, Tip, TreeNode } from "./types.ts";
+import type { Box, BranchRecord, Point, QcIssue, RejectedVertical, Segment, Tip, TreeNode } from "./types.ts";
 import { compareNumbers } from "./raster.ts";
 
 /**
@@ -517,6 +517,27 @@ function detachDuplicateChildren(candidate: Candidate, tolerance: number): void
 }
 
 /**
+ * Whether a branch ends at a point known to be the end of a tip's branch.
+ *
+ * @param branch - The branch.
+ * @param tipEnds - The known ends.
+ * @param tolerance - How far off the end may lie, in pixels.
+ * @returns Whether it ends at one.
+ */
+function endsAtTip(branch: Branch, tipEnds: Array<Point>, tolerance: number): boolean
+{
+    for (const end of tipEnds)
+    {
+        if (Math.abs(end.x - branch.x1) <= tolerance && Math.abs(end.y - branch.y) <= tolerance)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * Attaches branch ends to verticals, then discards verticals with no children (a letter stem, a
  * tick mark, the right edge of a box) and repeats until stable, since each removal frees the
  * branch ends that had reached it.
@@ -526,6 +547,8 @@ function detachDuplicateChildren(candidate: Candidate, tolerance: number): void
  * @param tolerance - Attachment tolerance in pixels.
  * @param looseTolerance - Fallback attachment distance when nothing is within tolerance.
  * @param rejected - List that receives every rejected vertical.
+ * @param tipEnds - Points known to be the ends of tips' branches: a branch that ends on one
+ *   reaches no vertical across a gap.
  * @returns The verticals that survived.
  */
 function attachAndPrune(
@@ -534,6 +557,7 @@ function attachAndPrune(
     tolerance: number,
     looseTolerance: number,
     rejected: Array<RejectedVertical>,
+    tipEnds: Array<Point> = [],
 ): Set<Candidate>
 {
     const active = new Set(candidates);
@@ -559,7 +583,9 @@ function attachAndPrune(
             branch.right = branch.glued ? null : findNearestVertical(active, branch.x1, branch.y, tolerance, tolerance, "right");
             branch.rightStrict = branch.right !== null;
 
-            if (!branch.glued)
+            // A branch that ends at a tip's marker goes no further: its name stands in the
+            // gap, and the stroke of a drawing past the name is no node (Penkalski 2018).
+            if (!branch.glued && !endsAtTip(branch, tipEnds, tolerance))
             {
                 branch.right ??= findNearestVertical(active, branch.x1, branch.y, looseTolerance, tolerance, "right");
             }
@@ -997,6 +1023,7 @@ function renumberTips(nodes: Map<string, TreeNode>, tips: Map<string, Tip>, root
  * @param gluedReach - Largest gap between a vertical and a label that still counts as glued.
  * @param connectors - Ids of the segments that are connectors.
  * @param namesUnderBranches - Whether the figure sets names under branches by their node.
+ * @param tipEnds - Points known to be the ends of tips' branches.
  * @returns Nodes, tips, root and findings.
  */
 export function traceRectangularTree(
@@ -1010,6 +1037,7 @@ export function traceRectangularTree(
     gluedReach = 0,
     connectors: Set<string> = new Set<string>(),
     namesUnderBranches = false,
+    tipEnds: Array<Point> = [],
 ): TraceResult
 {
     const issues = new Array<QcIssue>();
@@ -1030,7 +1058,7 @@ export function traceRectangularTree(
     const branches = splitAtCrossings(horizontals, candidates, tolerance);
     addGluedBranches(branches, candidates, labelRows, tolerance, gluedReach, namesUnderBranches);
     const rejected = new Array<RejectedVertical>();
-    const active = attachAndPrune(branches, candidates, tolerance, looseTolerance, rejected);
+    const active = attachAndPrune(branches, candidates, tolerance, looseTolerance, rejected, tipEnds);
     const usedSegments = new Set<string>();
 
     for (const candidate of active)

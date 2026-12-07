@@ -108,3 +108,23 @@ test("ignores a rectangle and unattached lines", () =>
     drawHorizontal(mask, 0, 219, 115);
     assert.equal(traceMaskToNewick(mask), "(t1,t2);");
 });
+
+test("a branch that ends at a tip's marker reaches no vertical across the gap after it", () =>
+{
+    // A node line with two branches; 40 pixels past the end of the upper one stands a
+    // stroke of a drawing, with a mark of its own going on from it.
+    const horizontals = [
+        { id: "h1", orientation: "horizontal" as const, box: { x0: 50, y0: 100, x1: 150, y1: 102 } },
+        { id: "h2", orientation: "horizontal" as const, box: { x0: 50, y0: 160, x1: 150, y1: 162 } },
+        { id: "h3", orientation: "horizontal" as const, box: { x0: 190, y0: 90, x1: 215, y1: 92 } },
+    ];
+    const verticals = [
+        { id: "v1", orientation: "vertical" as const, box: { x0: 50, y0: 100, x1: 52, y1: 162 } },
+        { id: "v2", orientation: "vertical" as const, box: { x0: 190, y0: 85, x1: 192, y1: 115 } },
+    ];
+    const loose = traceRectangularTree(horizontals, verticals, 3, 60);
+    const held = traceRectangularTree(horizontals, verticals, 3, 60, [], 0, [], 0, new Set<string>(), false, [{ x: 150, y: 101 }]);
+
+    assert.equal(loose.branches.find((branch) => branch.id.startsWith("h1"))?.right, "v2");
+    assert.equal(held.branches.find((branch) => branch.id.startsWith("h1"))?.right ?? null, null);
+});

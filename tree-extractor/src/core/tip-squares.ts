@@ -5,7 +5,7 @@
  * Such a square is redrawn as the end of its branch.
  */
 
-import type { Box, Mask, RgbaImage } from "./types.ts";
+import type { Box, Mask, Point, RgbaImage } from "./types.ts";
 import { findConnectedComponents } from "./raster.ts";
 
 /**
@@ -21,6 +21,11 @@ export type SquareMarkerResult = {
      * Number of markers redrawn.
      */
     markers: number;
+
+    /**
+     * Where each redrawn branch ends: the end of a tip's branch, with its name after it.
+     */
+    ends: Array<Point>;
 };
 
 /**
@@ -55,7 +60,7 @@ export function drawSquareMarkers(image: RgbaImage, threshold: number, typeHeigh
 
     if (typeHeight < 6)
     {
-        return { image, markers: 0 };
+        return { image, markers: 0, ends: [] };
     }
 
     for (let index = 0; index < width * height; index++)
@@ -98,11 +103,16 @@ export function drawSquareMarkers(image: RgbaImage, threshold: number, typeHeigh
         const insetY = Math.max(1, Math.round(0.08 * down));
         let corners = 0;
 
+        // A dashed outline may lie over the corner's own pixel, so the pixel next to it
+        // toward the middle, on the diagonal, counts as well (Penkalski 2018, 5403).
         for (const cornerX of [box.x0 + insetX, box.x1 - 1 - insetX])
         {
             for (const cornerY of [box.y0 + insetY, box.y1 - 1 - insetY])
             {
-                corners += colored.data[cornerY * width + cornerX];
+                const inwardX = cornerX + (cornerX < (box.x0 + box.x1) / 2 ? 1 : -1);
+                const inwardY = cornerY + (cornerY < (box.y0 + box.y1) / 2 ? 1 : -1);
+
+                corners += Math.max(colored.data[cornerY * width + cornerX], colored.data[inwardY * width + inwardX]);
             }
         }
 
@@ -184,7 +194,7 @@ export function drawSquareMarkers(image: RgbaImage, threshold: number, typeHeigh
 
     if (alike < fewestMarkers || 10 * alike < 7 * markers.length)
     {
-        return { image, markers: 0 };
+        return { image, markers: 0, ends: [] };
     }
 
     const drawn = new Uint8ClampedArray(data);
@@ -206,6 +216,7 @@ export function drawSquareMarkers(image: RgbaImage, threshold: number, typeHeigh
     }
 
     let redrawn = 0;
+    const ends = new Array<Point>();
 
     for (let index = 0; index < markers.length; index++)
     {
@@ -225,7 +236,8 @@ export function drawSquareMarkers(image: RgbaImage, threshold: number, typeHeigh
         // The branch ends short of the square's far side: run on to it, it stands two
         // pixels from the name, and the upright of a first letter is taken for a node's line.
         paint(box.x0 - 14, rows[index] - half, box.x1 - 4, rows[index] - half + breadths[index], 0);
+        ends.push({ x: box.x1 - 4, y: rows[index] });
     }
 
-    return { image: { width, height, data: drawn }, markers: redrawn };
+    return { image: { width, height, data: drawn }, markers: redrawn, ends };
 }
