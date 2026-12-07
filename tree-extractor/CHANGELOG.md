@@ -19,6 +19,11 @@
 - Tips marked with a square of color: a square whose dashed outline lies over its corners
   is read as a marker too; and a branch that ends at a marker ends there, joined to no
   piece of line past the name and reaching no upright across it.
+- Fewer than four dashes are drawn as a solid branch where they run from the tree to a
+  small shape filled with color, as to a solid bar: the square that marks a tip.
+- A dotted line ruled across the figure is erased between the branches that cross it too:
+  a stretch of five dots or more in line with the erased line, at its spacing and of its
+  dots' size, had been left and read as a node's line.
 - Where one row of text ran from a number by a node over the upright of a pair of tips to
   their names, on lines thick for the type: the upright is kept though it stands inside
   the row, when it is taller than the letters and turns a corner into a branch at each

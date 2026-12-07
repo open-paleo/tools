@@ -4,7 +4,7 @@
  * before anything is measured.
  */
 
-import type { Mask, RgbaImage } from "./types.ts";
+import type { Box, Mask, RgbaImage } from "./types.ts";
 import type { Component } from "./raster.ts";
 import { findConnectedComponents } from "./raster.ts";
 
@@ -70,13 +70,54 @@ function measureRunGap(before: Array<Component>, after: Array<Component>, alongX
 }
 
 /**
+ * Measures the step from one dot of a run to the next.
+ *
+ * @param run - The run, of two dots or more.
+ * @param alongX - Whether they share a row.
+ * @returns The step in pixels.
+ */
+function measureRunPitch(run: Array<Component>, alongX: boolean): number
+{
+    return alongX ? run[1].box.x0 - run[0].box.x0 : run[1].box.y0 - run[0].box.y0;
+}
+
+/**
+ * Whether two dots are one size to a pixel and more than specks: specks of a pixel beside a
+ * name are bits of its letters (Alarcon-Munoz 2023, six in a row at a name's foot).
+ *
+ * @param first - One dot.
+ * @param second - The other.
+ * @returns Whether they are alike.
+ */
+function isDotAlike(first: Box, second: Box): boolean
+{
+    const wide = first.x1 - first.x0;
+    const tall = first.y1 - first.y0;
+
+    return wide * tall >= 4 && Math.abs(wide - (second.x1 - second.x0)) <= 1 && Math.abs(tall - (second.y1 - second.y0)) <= 1;
+}
+
+/**
+ * Measures where a run lies across its direction: the middle of its first dot.
+ *
+ * @param run - The run.
+ * @param alongX - Whether its dots share a row.
+ * @returns The row or column of the middle, in pixels.
+ */
+function measureRunLevel(run: Array<Component>, alongX: boolean): number
+{
+    return alongX ? (run[0].box.y0 + run[0].box.y1) / 2 : (run[0].box.x0 + run[0].box.x1) / 2;
+}
+
+/**
  * Finds the runs of evenly spaced dots among dots that share a row or a column.
  *
  * @param dots - Dots of one row or column, in order along it.
  * @param alongX - Whether they share a row.
+ * @param fewest - Fewest dots that make a run.
  * @returns The dots that belong to a dotted line, run by run.
  */
-function findEvenRuns(dots: Array<Component>, alongX: boolean): Array<Array<Component>>
+function findEvenRuns(dots: Array<Component>, alongX: boolean, fewest = fewestDots): Array<Array<Component>>
 {
     const runs = new Array<Array<Component>>();
     let run = new Array<Component>();
@@ -84,7 +125,7 @@ function findEvenRuns(dots: Array<Component>, alongX: boolean): Array<Array<Comp
 
     function closeRun(): void
     {
-        if (run.length >= fewestDots)
+        if (run.length >= fewest)
         {
             runs.push(run);
         }
@@ -295,6 +336,7 @@ export function eraseDottedLines(image: RgbaImage): DottedLineResult
             dots.sort(alongX ? compareDotColumns : compareDotRows);
 
             const found = findEvenRuns(dots, alongX);
+            const guides = new Array<Array<Component>>();
 
             for (let at = 0; at < found.length; at++)
             {
@@ -330,6 +372,27 @@ export function eraseDottedLines(image: RgbaImage): DottedLineResult
                 }
 
                 lines += fresh >= fewestDots ? 1 : 0;
+                guides.push(run);
+            }
+
+            // Where branches cross a guide line every few dots, the stretches between them
+            // are too short to be runs: five dots or more in step with a line erased in
+            // the same row or column, and in line with it to a pixel, are of that line
+            // (Penkalski 2018, seven dots between branches read as a node's line with four
+            // children).
+            for (const run of guides.length === 0 ? [] : findEvenRuns(dots, alongX, 5))
+            {
+                let inStep = false;
+
+                for (const guide of guides)
+                {
+                    inStep = inStep || (Math.abs(measureRunPitch(run, alongX) - measureRunPitch(guide, alongX)) <= 1 && Math.abs(measureRunLevel(run, alongX) - measureRunLevel(guide, alongX)) <= 1 && isDotAlike(run[0].box, guide[0].box));
+                }
+
+                for (const dot of inStep && run.length < fewestDots ? run : [])
+                {
+                    erased.add(dot);
+                }
             }
         }
     }
@@ -422,6 +485,75 @@ function isBarAt(dark: Mask, x: number, y: number, length: number, thickness: nu
     const tall = bottom - top + 1;
 
     return along > 2 * length && tall >= 2.5 * thickness && tall <= 10 * thickness;
+}
+
+/**
+ * Whether a pixel is of a saturated color.
+ *
+ * @param image - The image.
+ * @param x - Column.
+ * @param y - Row.
+ * @returns Whether its channels differ by 40 or more.
+ */
+function isColored(image: RgbaImage, x: number, y: number): boolean
+{
+    if (x < 0 || y < 0 || x >= image.width || y >= image.height)
+    {
+        return false;
+    }
+
+    const offset = 4 * (y * image.width + x);
+    const { data } = image;
+
+    return Math.max(data[offset], data[offset + 1], data[offset + 2]) - Math.min(data[offset], data[offset + 1], data[offset + 2]) >= 40;
+}
+
+/**
+ * Whether a shape filled with color begins within ten pixels to the right of a point and
+ * is small: its color runs on no further than a given length, across and up and down.
+ *
+ * @param image - The image.
+ * @param x - Column of the point.
+ * @param y - Row of the point.
+ * @param most - Longest the color may run.
+ * @returns Whether such a shape stands there.
+ */
+function isSmallColoredShape(image: RgbaImage, x: number, y: number, most: number): boolean
+{
+    let start = -1;
+
+    for (let ahead = x + 1; ahead < x + 10 && start < 0; ahead++)
+    {
+        start = isColored(image, ahead, y) ? ahead : -1;
+    }
+
+    if (start < 0)
+    {
+        return false;
+    }
+
+    let across = 0;
+
+    while (across <= most && isColored(image, start + across, y))
+    {
+        across++;
+    }
+
+    const inside = start + Math.floor(across / 2);
+    let up = 0;
+    let down = 0;
+
+    while (up <= most && isColored(image, inside, y - up - 1))
+    {
+        up++;
+    }
+
+    while (down <= most && isColored(image, inside, y + down + 1))
+    {
+        down++;
+    }
+
+    return across >= 4 && across <= most && up + down + 1 >= 4 && up + down + 1 <= most;
 }
 
 /**
@@ -532,6 +664,11 @@ export function joinDashedLines(image: RgbaImage, threshold: number): DashedLine
                         const target = labeling.components[labeling.labels[middle * width + x] - 1].box;
                         fromLine = fromLine || target.y1 - target.y0 > 4 * longest || target.x1 - target.x0 > 4 * longest;
                         toBar = isBarAt(dark, x, middle, length, previous.y1 - previous.y0);
+
+                        // Or to a small shape filled with color, past its outline: the
+                        // square that marks a tip (Penkalski 2018, three dashes to a
+                        // square). A band of color laid over the plot is no marker.
+                        toBar = toBar || isSmallColoredShape(image, x, middle, 2 * longest);
                         x1 = x + 1;
                         break;
                     }
