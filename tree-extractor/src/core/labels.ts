@@ -1010,6 +1010,34 @@ function findLineOver(document: ExtractionDocument, row: TextLine): TextLine | n
 }
 
 /**
+ * Finds the row a tip's label goes on in, on its own level: an unclaimed row whose middle
+ * stands at the height of the first row's, beginning within two glyphs and a half of its end.
+ *
+ * @param document - Document with labels assigned.
+ * @param first - The tip's row.
+ * @returns The row, or null.
+ */
+function findRowAfter(document: ExtractionDocument, first: TextLine): TextLine | null
+{
+    const glyph = document.glyphHeight;
+    const center = (first.box.y0 + first.box.y1) / 2;
+    let found: TextLine | null = null;
+
+    for (const row of document.textLines)
+    {
+        const gap = row.box.x0 - first.box.x1;
+        const level = Math.abs((row.box.y0 + row.box.y1) / 2 - center) <= 0.3 * glyph;
+
+        if (row.role === "unassigned" && row.frame === undefined && first.frame === undefined && row.glyphCount >= 3 && level && gap >= 0 && gap <= 2.5 * glyph)
+        {
+            found = found === null || row.box.x0 < found.box.x0 ? row : found;
+        }
+    }
+
+    return found;
+}
+
+/**
  * Finds the second line of a tip's label: an unclaimed row just under the first, starting at
  * the same place, and nearer to it than rows of different tips stand to one another.
  *
@@ -1829,6 +1857,32 @@ export async function readLabels(
                     tip.label = joined;
                     tip.match = joinedMatch;
                     second.role = "tip";
+                }
+            }
+
+            // A label that goes on after a wide gap on its own level: a name, a dash and a
+            // region, where the dash is too slight to hold the row together (Gates 2021,
+            // four names of a list that has each taxon once for every region). The row
+            // after is taken when the two together are a listed name that begins with the
+            // name the first row gave or fits better than it did, or when the first row
+            // alone gave none.
+            const after = tip.label === null ? null : findRowAfter(document, line);
+
+            if (after !== null && tip.label !== null && names.length > 0)
+            {
+                const reading = await ocr.recognize(cropAndScale(chooseSource(after), after.box, 3, scale, scale * condensing), "text");
+                const joined = `${tip.label} ${cleanTaxonText(reading.text)}`.trim();
+                const joinedMatch = chooseMatch(joined, names, knownNames, knownClades);
+                const firstName = tip.match !== null && tip.match.accepted ? normalizeName(tip.match.name) : null;
+                const longer = joinedMatch !== null && firstName !== null && normalizeName(joinedMatch.name) !== firstName && normalizeName(joinedMatch.name).startsWith(firstName);
+                const closer = joinedMatch !== null && tip.match !== null && joinedMatch.similarity > tip.match.similarity;
+
+                if (joinedMatch !== null && joinedMatch.accepted && joinedMatch.source === "list" && (firstName === null || longer || closer))
+                {
+                    tip.label = joined;
+                    tip.match = joinedMatch;
+                    after.role = "tip";
+                    after.ocr = reading;
                 }
             }
         }

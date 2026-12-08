@@ -7,6 +7,9 @@
   been a row of the age and two letters and a row of the rest; and a row that took in an
   age printed between the arms of a pair of tips is cut at the upper tip all the same, so
   that tip keeps its name.
+- With a name list, a label that goes on after a wide gap on its own level is read with
+  the row after it when the two together are a listed name: a name, a dash and a region,
+  or the second word of a name set apart from the first.
 
 ## 0.25.0 (2026-12-08)
 
