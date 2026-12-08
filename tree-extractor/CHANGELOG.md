@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.25.0 (2026-12-08)
+
 - Time trees whose tips' ranges are thick solid bars: the node of two sister tips, shorter
   than the bars let an upright be, is found where it stands against a bar's end and past it
   by its own breadth; and the step between two successive node lines is found where the
