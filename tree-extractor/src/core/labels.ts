@@ -3,7 +3,7 @@
  * against a name list.
  */
 
-import type { ExtractionDocument, GrayImage, NameMatch, OcrEngine, OcrResult, ProgressReporter, RotatedFrame, Segment, TextLine, Tip, TreeNode } from "./types.ts";
+import type { ExtractionDocument, GrayImage, NameMatch, OcrEngine, OcrResult, ProgressReporter, QcIssue, RotatedFrame, Segment, TextLine, Tip, TreeNode } from "./types.ts";
 import { compareNumbers, computeMedian, cropAndScale } from "./raster.ts";
 import { createId, sortChildren } from "./edit.ts";
 import { mapPointToFrame } from "./geometry.ts";
@@ -112,6 +112,73 @@ export function isLabelSized(line: TextLine, glyphHeight: number): boolean
 function comparePairingDistances(left: Pairing, right: Pairing): number
 {
     return left.distance - right.distance;
+}
+
+/**
+ * Joins a name to its start where a node's age is printed over that start: the age, in
+ * smaller type and half a line higher, runs into the first letters of the lower tip's
+ * name, and the two come out as one short tall row, with the rest of the name a row of its
+ * own after it, lower by the age's height (Cau 2018, "128.51" over the first two letters
+ * of a name; the tip was named for the age). The tall row is cut down to the height of
+ * the row after it and the two are made one.
+ *
+ * @param document - Document whose text rows are changed in place.
+ * @returns One informational issue when rows were joined.
+ */
+export function joinNamesUnderAges(document: ExtractionDocument): Array<QcIssue>
+{
+    const glyph = document.glyphHeight;
+    const joined = new Set<string>();
+
+    for (const first of document.textLines)
+    {
+        // An age and the letters under it are four pieces at the least and two glyphs
+        // long: a mark before a name, or a capital with an accent, is less (Foth 2017,
+        // Zanno 2009).
+        if (first.frame !== undefined || joined.has(first.id) || first.glyphCount < 4 || first.box.x1 - first.box.x0 < 2 * glyph || first.box.x1 - first.box.x0 > 4 * glyph)
+        {
+            continue;
+        }
+
+        for (const rest of document.textLines)
+        {
+            const gap = rest.box.x0 - first.box.x1;
+            const lower = rest.box.y0 - first.box.y0;
+            const foot = rest.box.y1 - first.box.y1;
+
+            if (rest === first || rest.frame !== undefined || joined.has(rest.id) || rest.glyphCount < 3)
+            {
+                continue;
+            }
+
+            if (gap >= -2 && gap <= 0.5 * glyph && lower >= 0.4 * glyph && foot >= -0.15 * glyph && foot <= 0.35 * glyph)
+            {
+                first.box = { x0: first.box.x0, y0: rest.box.y0, x1: rest.box.x1, y1: Math.max(first.box.y1, rest.box.y1) };
+                first.glyphCount = rest.glyphCount + 2;
+                joined.add(rest.id);
+                break;
+            }
+        }
+    }
+
+    if (joined.size === 0)
+    {
+        return [];
+    }
+
+    const kept = new Array<TextLine>();
+
+    for (const line of document.textLines)
+    {
+        if (!joined.has(line.id))
+        {
+            kept.push(line);
+        }
+    }
+
+    document.textLines = kept;
+
+    return [{ severity: "info", code: "names-joined-under-ages", message: `${joined.size} name(s) that began under a node's age were joined to their first letters`, subject: null }];
 }
 
 /**

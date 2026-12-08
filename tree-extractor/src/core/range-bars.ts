@@ -1116,6 +1116,45 @@ export function cutRowsAtOwnBranches(document: ExtractionDocument, textInk: Mask
         return inked;
     }
 
+    // How tall the stroke through one level stands at a column, within a row.
+    function measureStroke(x: number, level: number, y0: number, y1: number): number
+    {
+        let top = level;
+        let bottom = level;
+
+        if (level < y0 || level >= y1 || textInk.data[level * textInk.width + x] === 0)
+        {
+            return 0;
+        }
+
+        while (top - 1 >= y0 && textInk.data[(top - 1) * textInk.width + x] === 1)
+        {
+            top--;
+        }
+
+        while (bottom + 1 < y1 && textInk.data[(bottom + 1) * textInk.width + x] === 1)
+        {
+            bottom++;
+        }
+
+        return bottom - top + 1;
+    }
+
+    // Whether a tip's node holds another tip within two glyphs of it: the two arms of a
+    // pair's bracket.
+    function hasSisterTip(tip: Tip, parent: TreeNode): boolean
+    {
+        for (const other of document.tips)
+        {
+            if (other !== tip && parent.children.includes(other.id) && Math.abs(other.y - tip.y) <= 2 * glyph)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     for (const row of document.textLines)
     {
         const { box } = row;
@@ -1183,6 +1222,22 @@ export function cutRowsAtOwnBranches(document: ExtractionDocument, textInk: Mask
                 const inked = measureInk(x, box.y0, box.y1);
 
                 low += inked > 0 && 10 * inked < 4 * (box.y1 - box.y0) ? 1 : 0;
+            }
+
+            // Inside the bracket of a pair of tips the node's age is printed between the
+            // arms, under this branch and in the row with it: the branch alone is then
+            // the stroke through the tip's own level (Cau 2018, an age between the arms
+            // of a pair, the upper tip dropped with no name).
+            if (!glued && 10 * low < 9 * (end - 2 - from) && hasSisterTip(tip, parent))
+            {
+                low = 0;
+
+                for (let x = from; x < end - 2; x++)
+                {
+                    const stroke = measureStroke(x, Math.round(tip.y), box.y0, box.y1);
+
+                    low += stroke > 0 && 10 * stroke < 4 * (box.y1 - box.y0) ? 1 : 0;
+                }
             }
 
             const thin = end - 2 - from >= 4 && 10 * low >= 9 * (end - 2 - from);

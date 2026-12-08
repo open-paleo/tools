@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Time trees with the age of each node printed beside it: a name whose first letters stand
+  under the end of an age is joined to them and read without the age, where the two had
+  been a row of the age and two letters and a row of the rest; and a row that took in an
+  age printed between the arms of a pair of tips is cut at the upper tip all the same, so
+  that tip keeps its name.
+
 ## 0.25.0 (2026-12-08)
 
 - Time trees whose tips' ranges are thick solid bars: the node of two sister tips, shorter

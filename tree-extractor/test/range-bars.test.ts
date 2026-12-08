@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../src/core/types.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
 import type { Mask } from "../src/core/types.ts";
-import { pairShortNames } from "../src/core/labels.ts";
+import { joinNamesUnderAges, pairShortNames } from "../src/core/labels.ts";
 import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
@@ -570,4 +570,54 @@ test("cutRowsAtOwnBranches: a tip glued to its node's line is moved to the end o
     assert.equal(issues.length, 1);
     assert.equal(tip.x, 180);
     assert.equal(document.textLines[0].box.x0, 181);
+});
+
+test("joinNamesUnderAges: a name whose first letters stand under an age is joined to them", () =>
+{
+    // The age and the two letters under its end, one short tall row; the rest of the name
+    // after it, lower by the age's height.
+    const first: TextLine = { id: "l1", box: { x0: 100, y0: 80, x1: 136, y1: 98 }, glyphCount: 5, role: "unassigned", ocr: null };
+    const rest: TextLine = { id: "l2", box: { x0: 137, y0: 88, x1: 190, y1: 100 }, glyphCount: 6, role: "unassigned", ocr: null };
+    const other: TextLine = { id: "l3", box: { x0: 137, y0: 120, x1: 190, y1: 132 }, glyphCount: 6, role: "unassigned", ocr: null };
+    const document = createDocument([], [first, rest, other]);
+    const issues = joinNamesUnderAges(document);
+
+    assert.equal(issues.length, 1);
+    assert.deepEqual(document.textLines.map((line) => line.id), ["l1", "l3"]);
+    assert.deepEqual(first.box, { x0: 100, y0: 88, x1: 190, y1: 100 });
+});
+
+test("joinNamesUnderAges: two rows on one level are left as they are", () =>
+{
+    const first: TextLine = { id: "l1", box: { x0: 100, y0: 88, x1: 136, y1: 100 }, glyphCount: 5, role: "unassigned", ocr: null };
+    const rest: TextLine = { id: "l2", box: { x0: 137, y0: 88, x1: 190, y1: 100 }, glyphCount: 6, role: "unassigned", ocr: null };
+    const document = createDocument([], [first, rest]);
+
+    assert.equal(joinNamesUnderAges(document).length, 0);
+    assert.equal(document.textLines.length, 2);
+});
+
+test("cutRowsAtOwnBranches: an age between the arms of a pair does not keep the row whole", () =>
+{
+    // The ladder's row made taller, with strokes of a number under the branch, and a
+    // sister tip on the arm below.
+    const ink = createLadderInk();
+
+    for (let y = 106; y < 118; y++)
+    {
+        for (let x = 128; x < 176; x += 8)
+        {
+            ink.data.fill(1, y * 600 + x, y * 600 + x + 3);
+        }
+    }
+
+    const row: TextLine = { id: "l1", box: { x0: 60, y0: 93, x1: 320, y1: 119 }, glyphCount: 20, role: "unassigned", ocr: null };
+    const alone = createDocument([createTip("t1", 180, 100, null)], [{ ...row, box: { ...row.box } }]);
+    alone.nodes[0].x = 121;
+    assert.equal(cutRowsAtOwnBranches(alone, ink).length, 0);
+
+    const paired = createDocument([createTip("t1", 180, 100, null), createTip("t2", 180, 122, null)], [row]);
+    paired.nodes[0].x = 121;
+    assert.equal(cutRowsAtOwnBranches(paired, ink).length, 1);
+    assert.equal(row.box.x0, 181);
 });

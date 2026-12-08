@@ -20,7 +20,7 @@ import { applyHysteresis, closeMask, invertMask, compareNumbers, convertToGray, 
 import { detectTextLines } from "./text-lines.ts";
 import { dropCrossedRules, drawHollowBars, mergeHollowBars, dropCrossingStrokes, dropInsets, partAtCrossings, squareRoundedCorners, extractSegments, findMarkerStubs, findShortConnectors, splitJoggedVerticals, trimBranchesAtCorners, findBarBranches, drawRingNodes } from "./segments.ts";
 import { traceRectangularTree } from "./tracer.ts";
-import { assignLabels, pairShortNames, readLabels, isCladeName, isHigherTaxonName, restoreCladeNames } from "./labels.ts";
+import { assignLabels, joinNamesUnderAges, pairShortNames, readLabels, isCladeName, isHigherTaxonName, restoreCladeNames } from "./labels.ts";
 import { getTipDisplayName } from "./newick.ts";
 import { assignBoxedNames } from "./clade-boxes.ts";
 import { assessReading } from "./assess.ts";
@@ -3891,6 +3891,8 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     document.qc.push(...cutRowsPastBlocks(document, textInk));
     // And one that took in its tip's node and branch begins after the tip.
     document.qc.push(...cutRowsAtOwnBranches(document, textInk));
+    // And one that begins with a node's age set over the start of the name.
+    document.qc.push(...joinNamesUnderAges(document));
     assignLabels(document);
     // A name of two letters, where the paper's list holds one.
     pairShortNames(document, names);
