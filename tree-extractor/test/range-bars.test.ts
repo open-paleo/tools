@@ -5,7 +5,7 @@ import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../
 import { createEmptyProfile } from "../src/core/profile.ts";
 import type { Mask } from "../src/core/types.ts";
 import { joinNamesUnderAges, pairShortNames } from "../src/core/labels.ts";
-import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
+import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
 const slate = [76, 92, 118];
@@ -620,4 +620,113 @@ test("cutRowsAtOwnBranches: an age between the arms of a pair does not keep the 
     paired.nodes[0].x = 121;
     assert.equal(cutRowsAtOwnBranches(paired, ink).length, 1);
     assert.equal(row.box.x0, 181);
+});
+
+test("recoverSisterStubTips: two names on a bracket with rounded corners share a node", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    // The parent's line, a branch, and a bracket whose upright stops short of both stubs.
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 20, 90, 60, 93, black);
+    fill(image, 60, 86, 63, 98, black);
+    fill(image, 66, 79, 116, 82, black);
+    fill(image, 66, 101, 116, 104, black);
+    drawLettering(image, 130, 230, 80);
+    drawLettering(image, 130, 250, 102);
+
+    const document = createDocument(
+        [createTip("t1", 56, 80, "l1")],
+        [
+            { id: "l1", box: { x0: 58, y0: 74, x1: 230, y1: 86 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 58, y0: 96, x1: 250, y1: 108 }, glyphCount: 14, role: "unassigned", ocr: null },
+        ],
+    );
+    const issues = recoverSisterStubTips(document, image);
+
+    assert.equal(issues.length, 1);
+    assert.equal(document.tips.length, 2);
+    assert.deepEqual(document.nodes[1].children, ["t1", document.tips[1].id]);
+    assert.equal(document.textLines[1].role, "tip");
+});
+
+test("recoverSisterStubTips: two dashes with no upright across the gap between the rows are left", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 66, 79, 116, 82, black);
+    fill(image, 66, 101, 116, 104, black);
+    drawLettering(image, 130, 230, 80);
+    drawLettering(image, 130, 250, 102);
+
+    const document = createDocument(
+        [createTip("t1", 56, 80, "l1")],
+        [
+            { id: "l1", box: { x0: 58, y0: 74, x1: 230, y1: 86 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 58, y0: 96, x1: 250, y1: 108 }, glyphCount: 14, role: "unassigned", ocr: null },
+        ],
+    );
+
+    assert.equal(recoverSisterStubTips(document, image).length, 0);
+    assert.equal(document.tips.length, 1);
+});
+
+/**
+ * Builds a document with a node of two named tips under the root, and a row under them.
+ *
+ * @returns The document.
+ */
+function createDocumentWithInnerNode(): ExtractionDocument
+{
+    const first = createTip("t1", 130, 60, "l1");
+    const second = createTip("t2", 130, 90, "l2");
+    const document = createDocument(
+        [first, second],
+        [
+            { id: "l1", box: { x0: 140, y0: 54, x1: 240, y1: 66 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 140, y0: 84, x1: 240, y1: 96 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l3", box: { x0: 104, y0: 122, x1: 240, y1: 134 }, glyphCount: 12, role: "unassigned", ocr: null },
+        ],
+    );
+
+    first.parent = "n2";
+    second.parent = "n2";
+    document.nodes[0].children = ["n2"];
+    document.nodes.push({ id: "n2", x: 100, y0: 60, y1: 124, attachY: 90, parent: "n1", children: ["t1", "t2"], textLine: null, label: null, source: "traced", age: null });
+
+    return document;
+}
+
+test("recoverRoundedEndTips: a name at the rounded end of a node's line gets a tip of that node", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    // The node's line, the turn at its foot and a stub to the name.
+    fill(image, 99, 60, 102, 125, black);
+    fill(image, 101, 124, 107, 129, black);
+    fill(image, 106, 127, 122, 130, black);
+    drawLettering(image, 130, 240, 128);
+
+    const document = createDocumentWithInnerNode();
+    const issues = recoverRoundedEndTips(document, image);
+
+    assert.equal(issues.length, 1);
+    assert.equal(document.tips.length, 3);
+    assert.deepEqual(document.nodes[1].children, ["t1", "t2", document.tips[2].id]);
+    assert.equal(document.tips[2].parent, "n2");
+    assert.equal(document.textLines[2].role, "tip");
+});
+
+test("recoverRoundedEndTips: a row past the end of a node's line with no stub from the line is left", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    fill(image, 99, 60, 102, 125, black);
+    drawLettering(image, 110, 240, 128);
+
+    const document = createDocumentWithInnerNode();
+
+    assert.equal(recoverRoundedEndTips(document, image).length, 0);
+    assert.equal(document.tips.length, 2);
 });

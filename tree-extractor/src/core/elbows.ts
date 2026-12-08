@@ -110,6 +110,32 @@ function hasBranchTo(document: ExtractionDocument, vertical: Segment, x: number,
 }
 
 /**
+ * Finds where a stem comes to a vertical from the left, between its ends.
+ *
+ * @param document - Extraction document.
+ * @param vertical - The vertical.
+ * @returns The stem's height, or null when none ends there.
+ */
+function findStemHeight(document: ExtractionDocument, vertical: Segment): number | null
+{
+    const reach = Math.max(3, document.profile.lineThickness + 2);
+
+    for (const horizontal of document.horizontals)
+    {
+        const { box } = horizontal;
+        const height = (box.y0 + box.y1) / 2;
+
+        // A rounded corner leaves up to a glyph between the stem's end and the vertical.
+        if (Math.abs(box.x1 - vertical.box.x0) <= Math.max(reach, document.glyphHeight) && box.x0 < vertical.box.x0 - reach && height >= vertical.box.y0 + reach && height <= vertical.box.y1 - reach)
+        {
+            return height;
+        }
+    }
+
+    return null;
+}
+
+/**
  * Gives each label row that stands beside the near end of an elbow its own tip: the elbow's
  * vertical becomes a node holding the tip the trace found at its far end and a new one at the
  * near end, paired with the row.
@@ -118,6 +144,35 @@ function hasBranchTo(document: ExtractionDocument, vertical: Segment, x: number,
  * @returns A note for each tip recovered.
  */
 export function recoverElbowTips(document: ExtractionDocument): Array<QcIssue>
+{
+    const issues = new Array<QcIssue>();
+
+    // Twice: a node made at one elbow is where the elbow before it leads, and the row
+    // beside that one could not be placed until it stood (Zhou 2026, the first tip of a
+    // node whose other branch ends at a node found this way).
+    for (let pass = 0; pass < 2; pass++)
+    {
+        const found = recoverElbowTipsOnce(document);
+        issues.push(...found);
+
+        if (found.length === 0)
+        {
+            break;
+        }
+    }
+
+    issues.push(...regroupSisterTips(document));
+
+    return issues;
+}
+
+/**
+ * One pass of the elbow tips.
+ *
+ * @param document - Extraction document; changed in place.
+ * @returns A note for each tip recovered.
+ */
+function recoverElbowTipsOnce(document: ExtractionDocument): Array<QcIssue>
 {
     const issues = new Array<QcIssue>();
     const glyph = document.glyphHeight;
@@ -232,7 +287,7 @@ export function recoverElbowTips(document: ExtractionDocument): Array<QcIssue>
             x,
             y0: vertical.box.y0,
             y1: vertical.box.y1,
-            attachY: nearY,
+            attachY: findStemHeight(document, vertical) ?? nearY,
             parent: parent.id,
             children: [far.id, tip.id],
             textLine: null,
@@ -270,8 +325,6 @@ export function recoverElbowTips(document: ExtractionDocument): Array<QcIssue>
             subject: tip.id,
         });
     }
-
-    issues.push(...regroupSisterTips(document));
 
     return issues;
 }

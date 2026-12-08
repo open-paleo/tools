@@ -904,6 +904,28 @@ export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaI
         return end - column >= 0.5 * glyph ? end : -1;
     }
 
+    // The same for a stub up to a third of a glyph off the height: a row's middle lies
+    // lower than its branch where the name has letters that go below the line.
+    function findStubNear(column: number, y: number): number
+    {
+        const reach = Math.round(glyph / 3);
+
+        for (let offset = 0; offset <= reach; offset += 3)
+        {
+            if (isInk(column, y - offset))
+            {
+                return findStubEnd(column, y - offset);
+            }
+
+            if (isInk(column, y + offset))
+            {
+                return findStubEnd(column, y + offset);
+            }
+        }
+
+        return -1;
+    }
+
     for (const row of document.textLines)
     {
         if (row.role !== "unassigned" || row.glyphCount < 4 || row.frame !== undefined)
@@ -960,6 +982,55 @@ export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaI
                     sisterMiddle = other;
                 }
             }
+
+            // A node drawn with rounded corners: the upright stops short of both rows'
+            // middles by the corner's radius, and each stub begins that far right of it
+            // (Zhou 2026, pairs of tips on a bracket the size of a letter, the whole of it
+            // taken for lettering). The upright must still cross the gap between the two
+            // rows, which no letter's stroke does.
+            const radius = Math.round(Math.min(0.6 * glyph, apart / 3));
+            const gapTop = Math.min(own.box.y1, row.box.y1);
+            const gapBottom = Math.max(own.box.y0, row.box.y0);
+
+            for (let x = Math.round(tip.x) + thickness + 2; x <= tip.x + 3 * glyph && column < 0 && gapBottom - gapTop >= 2; x++)
+            {
+                let whole = true;
+
+                for (let y = Math.min(Math.min(other, middle) + radius, gapTop); y <= Math.max(Math.max(other, middle) - radius, gapBottom) && whole; y++)
+                {
+                    whole = isInk(x, y);
+                }
+
+                let ownStub = -1;
+                let otherStub = -1;
+
+                for (let start = x; whole && start <= x + radius && (ownStub < 0 || otherStub < 0); start++)
+                {
+                    ownStub = ownStub < 0 ? findStubNear(start, middle) : ownStub;
+                    otherStub = otherStub < 0 ? findStubNear(start, other) : otherStub;
+                }
+
+                // A bracket's upright ends at its stubs, and nothing stands before the
+                // bracket on the stubs' levels. The stems of letters in two rows of bold
+                // names, one over the other, have the names' other letters there (Dalman
+                // 2025, fig. 32), and the letters of a time scale run on (Maidment 2020).
+                const upper = Math.min(other, middle) - Math.round(glyph / 3) - thickness - 2;
+                const lower = Math.max(other, middle) + Math.round(glyph / 3) + thickness + 2;
+                let bracket = !isInk(x, upper) && !isInk(x, lower);
+
+                for (let before = x - thickness - 2; before >= x - glyph / 2 && bracket; before--)
+                {
+                    bracket = !isInk(before, middle) && !isInk(before, other);
+                }
+
+                if (ownStub >= 0 && otherStub >= 0 && bracket)
+                {
+                    column = x;
+                    stubEnd = ownStub;
+                    sister = tip;
+                    sisterMiddle = other;
+                }
+            }
         }
 
         if (sister === null)
@@ -1009,6 +1080,149 @@ export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaI
     }
 
     return [{ severity: "info", code: "sister-stub-tips-recovered", message: `${made} tip(s) added for a name under or over a named tip's, on a node too short to trace`, subject: null }];
+}
+
+/**
+ * Gives a tip to a name at the rounded end of a node's line: the line stops, turns through
+ * a quarter circle and runs a glyph or so to the name, and the turn and the stub, the size
+ * of a letter, are taken for lettering with the name (Zhou 2026, the first and the last
+ * tip of two nodes).
+ *
+ * The name's row has no tip and begins within a glyph of a node's line. Its middle lies
+ * past the line's end, by no more than six tenths of a glyph, and no tip of the node ends
+ * that far out already. Ink runs on from the line's end, column by column, to a stub at
+ * the row's middle half a glyph long or more.
+ *
+ * @param document - Extraction document, after labels were assigned; changed in place.
+ * @param image - The figure in the document's frame.
+ * @returns A note when tips were made.
+ */
+export function recoverRoundedEndTips(document: ExtractionDocument, image: RgbaImage): Array<QcIssue>
+{
+    const { width, height, data } = image;
+    const glyph = document.glyphHeight;
+    const reach = Math.round(0.6 * glyph);
+    const thickness = Math.max(1, Math.round(document.profile.lineThickness));
+    let made = 0;
+
+    function isInk(x: number, y: number): boolean
+    {
+        const offset = 4 * (y * width + x);
+
+        return x >= 0 && y >= 0 && x < width && y < height && 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < stubDarkest;
+    }
+
+    // Whether a column holds ink between two heights.
+    function isInkedBetween(x: number, from: number, to: number): boolean
+    {
+        for (let y = Math.min(from, to) - 2; y <= Math.max(from, to) + 2; y++)
+        {
+            if (isInk(x, y))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Where the level run of ink that begins at a column ends.
+    function findRunEnd(column: number, y: number): number
+    {
+        let end = column;
+
+        while (end < width && (isInk(end, y) || isInk(end, y - 1) || isInk(end, y + 1)))
+        {
+            end++;
+        }
+
+        return end;
+    }
+
+    for (const row of document.textLines)
+    {
+        if (row.role !== "unassigned" || row.glyphCount < 4 || row.frame !== undefined)
+        {
+            continue;
+        }
+
+        const middle = Math.round((row.box.y0 + row.box.y1) / 2);
+
+        for (const node of document.nodes)
+        {
+            const above = node.y0 - middle;
+            const below = middle - node.y1;
+            const past = Math.max(above, below);
+            const end = above > below ? Math.round(node.y0) : Math.round(node.y1);
+            const column = Math.round(node.x);
+
+            if (row.role !== "unassigned" || node.parent === null || Math.abs(row.box.x0 - node.x) > glyph || past < 2 || past > reach || node.children.length < 2)
+            {
+                continue;
+            }
+
+            // The stub, at the height of the row's middle or up to a third of a glyph
+            // nearer the line: the middle lies low where letters go below the line.
+            let stubStart = -1;
+            let stubEnd = -1;
+            let level = middle;
+
+            for (let shift = 0; shift <= glyph / 3 && stubStart < 0; shift++)
+            {
+                const y = above > below ? middle + shift : middle - shift;
+
+                for (let x = column; x <= column + reach + 2 && stubStart < 0; x++)
+                {
+                    const runEnd = isInk(x, y) ? findRunEnd(x, y) : x;
+
+                    if (runEnd - x >= 0.5 * glyph)
+                    {
+                        stubStart = x;
+                        stubEnd = runEnd;
+                        level = y;
+                    }
+                }
+            }
+
+            let joined = stubStart >= 0 && stubEnd - stubStart <= 3 * glyph;
+
+            // From the line's far edge: the turn leaves the line's middle a few rows early.
+            for (let x = column + thickness; joined && x < stubStart; x++)
+            {
+                joined = isInkedBetween(x, end, level);
+            }
+
+            // Nothing of the node ends out here already.
+            for (const tip of document.tips)
+            {
+                joined = joined && !(node.children.includes(tip.id) && Math.abs(tip.y - level) <= glyph / 2);
+            }
+
+            if (!joined)
+            {
+                continue;
+            }
+
+            const tip: Tip = { id: createId(document, "t"), x: stubEnd, y: level, parent: node.id, textLine: row.id, label: null, match: null, source: "traced", age: null };
+
+            if (above > below)
+            {
+                node.children.unshift(tip.id);
+                node.y0 = level;
+            }
+            else
+            {
+                node.children.push(tip.id);
+                node.y1 = level;
+            }
+
+            document.tips.push(tip);
+            row.role = "tip";
+            made++;
+        }
+    }
+
+    return made === 0 ? [] : [{ severity: "info", code: "rounded-end-tips-recovered", message: `${made} tip(s) added for a name at the rounded end of a node's line`, subject: null }];
 }
 
 /**

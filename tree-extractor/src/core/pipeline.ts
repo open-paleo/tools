@@ -31,7 +31,7 @@ import { drawSquareMarkers } from "./tip-squares.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
-import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
+import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
 import { splitLadderNodes } from "./ladders.ts";
 import { pairLevelNames, pairStackedNames } from "./level-names.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
@@ -3935,6 +3935,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     {
         document.qc.push(...recoverStubTips(document, image));
         document.qc.push(...recoverSisterStubTips(document, image));
+        document.qc.push(...recoverRoundedEndTips(document, image));
         document.qc.push(...splitLadderNodes(document, image));
         const leveled = pairLevelNames(document, textInk, lineArtMask);
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Trees drawn with rounded corners: two names on a bracket the size of a letter get their
+  tips and a node of their own, a name at the rounded end of a node's line gets a tip of
+  that node, and an elbow that leads on to a node found at the next elbow gets its tip
+  too.
 - Time trees with the age of each node printed beside it: a name whose first letters stand
   under the end of an age is joined to them and read without the age, where the two had
   been a row of the age and two letters and a row of the rest; and a row that took in an
