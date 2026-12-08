@@ -50,6 +50,10 @@
   ended at the line, and the letters past it are no longer painted out as line art; and
   the fat strokes of letters inside a slanted row are no tip markers, so a tip is not
   moved into its name.
+- Slanted trees drawn without a root stub: where the ends stand in one column or one row,
+  the tips' side is taken level or upright when the corner is looked for; measured from the
+  middle of the tree it leaned as much as 45 degrees, and the last tip was taken for the
+  root.
 
 ## 0.24.0 (2026-12-04)
 

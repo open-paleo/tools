@@ -1494,6 +1494,63 @@ function measurePathLength(path: Array<Point>): number
 }
 
 /**
+ * Squares the tips' side to the figure where the ends stand in a line: the side is measured
+ * from the middle of the component's points, and on a V with its junctions all on one arm
+ * that middle lies off to one side, so the measured side leans as much as 45 degrees and
+ * the farthest point back along it is the last tip, not the corner (Brusatte 2008, fig. 11).
+ * Where every end, or all but one, stands in one column, the side is level; in one row,
+ * upright.
+ *
+ * @param graph - Graph.
+ * @param component - Point ids of the component.
+ * @param side - The tips' side as measured.
+ * @param glyphHeight - Glyph height in pixels.
+ * @returns The squared side, or the measured one where the ends stand in no line.
+ */
+function squareTipSide(graph: SkeletonGraph, component: Array<number>, side: Point, glyphHeight: number): Point
+{
+    const xs = new Array<number>();
+    const ys = new Array<number>();
+
+    for (const id of component)
+    {
+        const point = graph.points[id];
+
+        if (listLiveEdges(graph, point).length === 1)
+        {
+            xs.push(point.x);
+            ys.push(point.y);
+        }
+    }
+
+    if (xs.length < 4)
+    {
+        return side;
+    }
+
+    xs.sort(compareNumbers);
+    ys.sort(compareNumbers);
+
+    const middleX = xs[Math.floor(xs.length / 2)];
+    const middleY = ys[Math.floor(ys.length / 2)];
+    let inColumn = 0;
+    let inRow = 0;
+
+    for (let index = 0; index < xs.length; index++)
+    {
+        inColumn += Math.abs(xs[index] - middleX) <= glyphHeight / 2 ? 1 : 0;
+        inRow += Math.abs(ys[index] - middleY) <= glyphHeight / 2 ? 1 : 0;
+    }
+
+    if (inColumn >= xs.length - 1 && side.x !== 0)
+    {
+        return { x: Math.sign(side.x), y: 0 };
+    }
+
+    return inRow >= ys.length - 1 && side.y !== 0 ? { x: 0, y: Math.sign(side.y) } : side;
+}
+
+/**
  * Finds the root of a tree drawn without a root stub: two lines meeting at a corner, with
  * every end on the tips' side (Brusatte 2008, a V whose arms are the first tip's branch and
  * the backbone). The corner is the point of the component farthest back from the tips; it is
@@ -1502,13 +1559,14 @@ function measurePathLength(path: Array<Point>): number
  *
  * @param graph - Graph changed in place.
  * @param component - Point ids of the main component.
- * @param side - The tips' side.
+ * @param tipSide - The tips' side.
  * @param glyphHeight - Glyph height in pixels.
  * @returns The corner's point id, or -1 when the tree has no such corner.
  */
-function findRootCorner(graph: SkeletonGraph, component: Array<number>, side: Point, glyphHeight: number): number
+function findRootCorner(graph: SkeletonGraph, component: Array<number>, tipSide: Point, glyphHeight: number): number
 {
     const inComponent = new Set<number>(component);
+    const side = squareTipSide(graph, component, tipSide, glyphHeight);
     let backmostEnd = Infinity;
 
     for (const id of component)

@@ -197,3 +197,20 @@ test("traceSlantedTree leaves a tip that ends a little past the others", () =>
     assert.equal(trace.result.tips.length, 4);
     assert.equal(trace.result.issues.find((issue) => issue.code === "branches-ended-at-tip-line"), undefined);
 });
+
+test("traceSlantedTree roots a V with its junctions on one arm at the corner", () =>
+{
+    // The corner at the left; one arm is the first tip's branch, the other the backbone,
+    // which three more branches leave and whose end is the last tip.
+    const lineInk = createMask(460, 760);
+    drawLine(lineInk, 20, 360, 370, 10, 6);
+    drawLine(lineInk, 20, 360, 370, 710, 6);
+    drawLine(lineInk, 110, 450, 370, 190, 6);
+    drawLine(lineInk, 200, 540, 370, 370, 6);
+    drawLine(lineInk, 290, 630, 370, 550, 6);
+    const trace = traceSlantedTree(lineInk, 6, 24);
+    assert.equal(trace.result.tips.length, 5, `tips ${trace.result.tips.length}`);
+    assert.ok(trace.result.issues.some((issue) => issue.code === "root-at-corner"));
+    const root = trace.result.nodes.find((node) => node.id === trace.result.root) as TreeNode;
+    assert.ok(root.x < 40 && Math.abs(root.y0 - 360) < 20, `root at ${root.x},${root.y0}`);
+});
