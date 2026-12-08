@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import type { ExtractionDocument, GrayImage, OcrEngine, OcrResult, TextLine, Tip, TreeNode } from "../src/core/types.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
-import { readLabels } from "../src/core/labels.ts";
+import { assignLabels, pairCenteredNames, readLabels } from "../src/core/labels.ts";
 
 /**
  * A reader that tells its crops apart by their width: a wide crop is the name, a narrow one
@@ -94,4 +94,39 @@ test("readLabels: a row after a name is left alone when the name alone is the li
 
     assert.equal(document.tips[0].match?.name, "Alpha major");
     assert.equal(document.textLines[1].role, "unassigned");
+});
+
+test("pairCenteredNames: a short name centered in the column of names is paired with the tip on its level", () =>
+{
+    // Two tips with names that begin just after them and one whose short name begins
+    // eight glyphs on, in the same column.
+    const document = createDocument(18);
+    const far: Tip = { id: "t2", x: 100, y: 130, parent: "n1", textLine: null, label: null, match: null, source: "traced", age: null };
+    const short: TextLine = { id: "l3", box: { x0: 196, y0: 124, x1: 250, y1: 136 }, glyphCount: 6, role: "unassigned", ocr: null };
+    const stray: TextLine = { id: "l4", box: { x0: 400, y0: 154, x1: 460, y1: 166 }, glyphCount: 6, role: "unassigned", ocr: null };
+    const bare: Tip = { id: "t3", x: 100, y: 160, parent: "n1", textLine: null, label: null, match: null, source: "traced", age: null };
+
+    document.tips[0].textLine = null;
+    document.textLines[0].role = "unassigned";
+    document.tips.push(far, bare);
+    document.nodes[0].children.push("t2", "t3");
+    document.textLines.push(short, stray);
+
+    // Four more tips with names after them: the step runs where most tips hold a name.
+    for (let index = 0; index < 4; index++)
+    {
+        const y = 20 + 18 * index;
+        document.tips.push({ id: `t${index + 4}`, x: 100, y, parent: "n1", textLine: null, label: null, match: null, source: "traced", age: null });
+        document.nodes[0].children.push(`t${index + 4}`);
+        document.textLines.push({ id: `l${index + 5}`, box: { x0: 110, y0: y - 6, x1: 250, y1: y + 6 }, glyphCount: 16, role: "unassigned", ocr: null });
+    }
+
+    assignLabels(document);
+    assert.equal(far.textLine, null);
+    assert.equal(pairCenteredNames(document), 1);
+
+    assert.equal(document.tips[0].textLine, "l1");
+    assert.equal(far.textLine, "l3");
+    // A row past the column of the names is no tip's.
+    assert.equal(bare.textLine, null);
 });

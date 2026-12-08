@@ -10,6 +10,12 @@
 - With a name list, a label that goes on after a wide gap on its own level is read with
   the row after it when the two together are a listed name: a name, a dash and a region,
   or the second word of a name set apart from the first.
+- Names centered in a column, the short ones beginning far from their tips: a tip still
+  without a name takes the free row on its own level, up to fifteen glyphs on, when the
+  row stands in the column of the names, most tips hold a name already, and the tip does
+  not end short of a line the named tips share.
+- Benchmark: the region of `lockwood2021a_fig23` stopped short of its six lowest labels;
+  it is widened, with the other panels' part of it excluded.
 
 ## 0.25.0 (2026-12-08)
 

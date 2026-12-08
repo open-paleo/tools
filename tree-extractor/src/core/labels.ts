@@ -182,6 +182,92 @@ export function joinNamesUnderAges(document: ExtractionDocument): Array<QcIssue>
 }
 
 /**
+ * Pairs the tips still without a row with names set far along their level. Names set in a
+ * column and centered in it begin far from their tips where they are short: past the five
+ * glyphs a label may stand off (Thompson 2011, a column of names between two trees, the two
+ * shortest left with no tip). A tip of the tree takes the free row on its own level, the
+ * nearest, up to fifteen glyphs on, when that row begins no further right than a row a tip
+ * already holds ends, so that it stands in the column of the names.
+ *
+ * It runs after the steps that find tips for names left over: on a time tree a row that
+ * far on is as often the name of a tip not yet found (Moore 2020, four names lost when
+ * this ran with the first pairing).
+ *
+ * @param document - Document with labels assigned; changed in place.
+ * @returns How many tips were paired.
+ */
+export function pairCenteredNames(document: ExtractionDocument): number
+{
+    const attached = collectAttachedTips(document);
+    const glyph = document.glyphHeight;
+    let columnEnd = -Infinity;
+    let paired = 0;
+
+    for (const line of document.textLines)
+    {
+        columnEnd = line.role === "tip" && line.frame === undefined ? Math.max(columnEnd, line.box.x1) : columnEnd;
+    }
+
+    // Where the named tips end in one line, seven in ten of them within a glyph, a tip
+    // that ends short of it is a branch broken off, and the row on its level belongs to
+    // the branch's real end (Moore 2020, a tip 37 pixels short of the line; hung where it
+    // broke, it cost four names).
+    const namedEnds = new Array<number>();
+
+    for (const tip of document.tips)
+    {
+        if (tip.textLine !== null)
+        {
+            namedEnds.push(tip.x);
+        }
+    }
+
+    const tipLine = computeMedian(namedEnds, 0);
+    let inLine = 0;
+
+    for (const end of namedEnds)
+    {
+        inLine += Math.abs(end - tipLine) <= glyph ? 1 : 0;
+    }
+
+    const aligned = 10 * inLine >= 7 * namedEnds.length;
+
+    // And only where the names stand after their tips at all: seven tips in ten hold a
+    // row already. Where they are set over the branches few do, and the rows further on
+    // are other tips' names and numbers (Fernandez 2022, seven tips of nineteen named so
+    // far; five took such rows and a split was lost).
+    if (10 * namedEnds.length < 7 * document.tips.length)
+    {
+        return 0;
+    }
+
+    for (const tip of document.tips)
+    {
+        let found: TextLine | null = null;
+
+        for (const line of document.textLines)
+        {
+            const level = Math.abs((line.box.y0 + line.box.y1) / 2 - tip.y) <= 0.5 * glyph;
+            const offset = line.box.x0 - tip.x;
+
+            if (tip.textLine === null && line.role === "unassigned" && line.frame === undefined && isLabelSized(line, glyph) && level && offset > 0 && offset <= 15 * glyph)
+            {
+                found = found === null || line.box.x0 < found.box.x0 ? line : found;
+            }
+        }
+
+        if (found !== null && found.box.x0 - tip.x > 5 * glyph && found.box.x0 < columnEnd && attached.has(tip.id) && (!aligned || Math.abs(tip.x - tipLine) <= glyph))
+        {
+            tip.textLine = found.id;
+            found.role = "tip";
+            paired++;
+        }
+    }
+
+    return paired;
+}
+
+/**
  * Assigns text lines to tips (to the right of the branch end) and to nodes (left of the
  * junction with the parent branch), nearest first, each line used at most once.
  *

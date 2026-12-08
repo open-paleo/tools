@@ -20,7 +20,7 @@ import { applyHysteresis, closeMask, invertMask, compareNumbers, convertToGray, 
 import { detectTextLines } from "./text-lines.ts";
 import { dropCrossedRules, drawHollowBars, mergeHollowBars, dropCrossingStrokes, dropInsets, partAtCrossings, squareRoundedCorners, extractSegments, findMarkerStubs, findShortConnectors, splitJoggedVerticals, trimBranchesAtCorners, findBarBranches, drawRingNodes } from "./segments.ts";
 import { traceRectangularTree } from "./tracer.ts";
-import { assignLabels, joinNamesUnderAges, pairShortNames, readLabels, isCladeName, isHigherTaxonName, restoreCladeNames } from "./labels.ts";
+import { assignLabels, joinNamesUnderAges, pairCenteredNames, pairShortNames, readLabels, isCladeName, isHigherTaxonName, restoreCladeNames } from "./labels.ts";
 import { getTipDisplayName } from "./newick.ts";
 import { assignBoxedNames } from "./clade-boxes.ts";
 import { assessReading } from "./assess.ts";
@@ -3965,6 +3965,17 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // it is looked for in the line ink and added before labels are read.
     document.qc.push(...recoverAlignedTips(document, lineInk, thickness, minHorizontalRun));
     document.qc.push(...dropAxisTips(document, glyphHeight));
+
+    // Short names centered in a column of names, far along their tips' levels.
+    if (slantedTrace === null)
+    {
+        const centered = pairCenteredNames(document);
+
+        if (centered > 0)
+        {
+            document.qc.push({ severity: "info", code: "centered-names-paired", message: `${centered} tip(s) with no name were paired with a name further along their level, in the column of the names`, subject: null });
+        }
+    }
 
     if (slantedTrace !== null)
     {

@@ -5,10 +5,18 @@
   "region": {
     "x0": 0,
     "y0": 0,
-    "x1": 1250,
+    "x1": 1560,
     "y1": 2108
   },
-  "region_note": "panel A, left side; panel C's label 'Hadrosauriformes' reaches into the box at its right edge (x 1194-1250, y 1530-1560)",
+  "exclude": [
+    {
+      "x0": 1250,
+      "y0": 0,
+      "x1": 1560,
+      "y1": 1805
+    }
+  ],
+  "region_note": "panel A, left side. Its six lowest labels run on under panel C, to about x 1530, so the region reaches x 1560 and the part of panels B and C inside it is excluded. Until 2026-12-08 the region stopped at x 1250 and cut those labels short: two were matched from their first letters and four not at all. Panel C's label 'Hadrosauriformes' reaches into the box at x 1194-1250, y 1530-1560.",
   "license": "CC BY-NC-ND 4.0 (per the article)",
   "names_note": "no matrix held; list = the printed tip names, with the printed misspellings (Hysilophodon foxii, Tematosaurus transsylvanicus, Gimoreosaurus gobiensis) and the two names cut off in the figure as visible (Valdosaurus canalicu, Dysalotosaurus lett)",
   "gold": "gold.nex",
