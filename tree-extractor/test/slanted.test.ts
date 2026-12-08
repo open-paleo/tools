@@ -158,3 +158,42 @@ test("findEndSide points toward the tips of a slanted tree", () =>
 {
     assert.deepEqual(findEndSide(drawSlantedTree()), { x: 1, y: 0 });
 });
+
+test("traceSlantedTree ends a branch that forks in its name at the line the tips end on", () =>
+{
+    // The second tip's branch runs on into two strokes of a bold letter, and a letter
+    // further along the name is line ink in a piece of its own.
+    // A fifth branch, so that four tips end on the line.
+    const lineInk = drawSlantedTree();
+    drawLine(lineInk, 268, 348, 400, 282, 6);
+    drawLine(lineInk, 400, 135, 432, 118, 6);
+    drawLine(lineInk, 400, 135, 432, 158, 6);
+    drawLine(lineInk, 425, 180, 445, 190, 6);
+    const trace = traceSlantedTree(lineInk, 6, 12);
+    assert.equal(trace.result.tips.length, 5, `tips ${trace.result.tips.length}`);
+
+    for (const tip of trace.result.tips)
+    {
+        assert.ok(tip.x <= 404, `tip ${tip.id} at ${tip.x},${tip.y}`);
+    }
+
+    const ended = trace.result.issues.find((issue) => issue.code === "branches-ended-at-tip-line");
+    assert.ok(ended !== undefined && ended.message.startsWith("1 "), ended?.message);
+
+    for (let y = 0; y < trace.skeleton.height; y++)
+    {
+        for (let x = 406; x < trace.skeleton.width; x++)
+        {
+            assert.equal(trace.skeleton.data[y * trace.skeleton.width + x], 0, `skeleton at ${x},${y}`);
+        }
+    }
+});
+
+test("traceSlantedTree leaves a tip that ends a little past the others", () =>
+{
+    const lineInk = drawSlantedTree();
+    drawLine(lineInk, 400, 135, 407, 131, 6);
+    const trace = traceSlantedTree(lineInk, 6, 12);
+    assert.equal(trace.result.tips.length, 4);
+    assert.equal(trace.result.issues.find((issue) => issue.code === "branches-ended-at-tip-line"), undefined);
+});

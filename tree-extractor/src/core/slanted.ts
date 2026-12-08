@@ -1943,6 +1943,260 @@ function collapseFans(nodes: Array<TreeNode>, tips: Array<Tip>, pathToChild: Map
 }
 
 /**
+ * Finds the line most tips end on, as a distance along the tips' side: the far edge of the
+ * narrow band that holds the most tip ends.
+ *
+ * @param tips - Traced tips.
+ * @param side - The tips' side.
+ * @param band - Breadth of the band in pixels.
+ * @returns The distance, or null when under half the tips, or under four, end in one band.
+ */
+function findTipLine(tips: Array<Tip>, side: Point, band: number): number | null
+{
+    const ends = new Array<number>();
+
+    for (const tip of tips)
+    {
+        ends.push(tip.x * side.x + tip.y * side.y);
+    }
+
+    ends.sort(compareNumbers);
+
+    let best = 0;
+    let line = 0;
+    let last = 0;
+
+    for (let first = 0; first < ends.length; first++)
+    {
+        last = Math.max(last, first);
+
+        while (last + 1 < ends.length && ends[last + 1] - ends[first] <= band)
+        {
+            last++;
+        }
+
+        if (last - first + 1 > best)
+        {
+            best = last - first + 1;
+            line = ends[last];
+        }
+    }
+
+    return best < 4 || 2 * best < ends.length ? null : line;
+}
+
+/**
+ * Ends the branches that run on past the tip line where they cross it. Bold names set
+ * against the ends of their branches are one piece of ink with the tree, and the skeleton
+ * runs on from a branch's end through the letters and forks in them (Arcucci 2003, three
+ * names of a fan of five with no tip at their start). Where half the tips and more end on
+ * one line, a branch that begins before the line and has every tip of its own more than
+ * most of a letter past it ends at the line, as one tip.
+ *
+ * @param nodes - Traced nodes; those past the line are removed.
+ * @param tips - Traced tips; those past the line are moved or removed.
+ * @param pathToChild - Path to each child from its parent; cut at the line.
+ * @param tipSide - The tips' side.
+ * @param glyphHeight - Glyph height in pixels.
+ * @param thickness - Line thickness in pixels.
+ * @param skeleton - The skeleton; what is cut off is erased from it.
+ * @returns How many branches were ended at the line.
+ */
+function clipBranchesAtTipLine(nodes: Array<TreeNode>, tips: Array<Tip>, pathToChild: Map<string, Array<Point>>, tipSide: Point, glyphHeight: number, thickness: number, skeleton: Mask): number
+{
+    // The tips end on a level line or an upright one, whichever the tips' side is nearer:
+    // that side is measured from the middle of the tree and leans with it.
+    const side: Point = Math.abs(tipSide.x) >= Math.abs(tipSide.y) ? { x: Math.sign(tipSide.x), y: 0 } : { x: 0, y: Math.sign(tipSide.y) };
+    const line = findTipLine(tips, side, Math.max(thickness, 0.25 * glyphHeight));
+
+    if (line === null)
+    {
+        return 0;
+    }
+
+    const nodeOf = new Map<string, TreeNode>();
+    const tipOf = new Map<string, Tip>();
+
+    for (const node of nodes)
+    {
+        nodeOf.set(node.id, node);
+    }
+
+    for (const tip of tips)
+    {
+        tipOf.set(tip.id, tip);
+    }
+
+    // The tips under a branch, the nearest of them to the line first.
+    function collectTips(id: string, into: Array<Tip>): void
+    {
+        const tip = tipOf.get(id);
+
+        if (tip !== undefined)
+        {
+            into.push(tip);
+
+            return;
+        }
+
+        for (const child of (nodeOf.get(id) as TreeNode).children)
+        {
+            collectTips(child, into);
+        }
+    }
+
+    function erasePath(path: Array<Point>, from: number): void
+    {
+        for (let index = from; index < path.length; index++)
+        {
+            const x = Math.round(path[index].x);
+            const y = Math.round(path[index].y);
+
+            if (x >= 0 && y >= 0 && x < skeleton.width && y < skeleton.height)
+            {
+                skeleton.data[y * skeleton.width + x] = 0;
+            }
+        }
+    }
+
+    function eraseBelow(id: string, dropped: Set<string>): void
+    {
+        const node = nodeOf.get(id);
+
+        if (node === undefined)
+        {
+            return;
+        }
+
+        dropped.add(id);
+
+        for (const child of node.children)
+        {
+            erasePath(pathToChild.get(child) ?? [], 0);
+            pathToChild.delete(child);
+            dropped.add(child);
+            eraseBelow(child, dropped);
+        }
+    }
+
+    const dropped = new Set<string>();
+    let clipped = 0;
+
+    for (const node of nodes)
+    {
+        if (dropped.has(node.id))
+        {
+            continue;
+        }
+
+        for (let slot = 0; slot < node.children.length; slot++)
+        {
+            const child = node.children[slot];
+            const path = pathToChild.get(child);
+            const under = new Array<Tip>();
+            collectTips(child, under);
+            let nearest = Infinity;
+
+            for (const tip of under)
+            {
+                nearest = Math.min(nearest, tip.x * side.x + tip.y * side.y);
+            }
+
+            // A fork past the line is in the letters; a single tip may be a branch drawn a
+            // little longer, and must be further out.
+            const fork = nodeOf.get(child);
+            const forked = fork !== undefined && fork.x * side.x + fork.y0 * side.y > line + 2;
+
+            if (path === undefined || path.length < 2 || nearest <= line + (forked ? 0.5 : 0.7) * glyphHeight || path[0].x * side.x + path[0].y * side.y >= line)
+            {
+                continue;
+            }
+
+            let cut = 1;
+
+            while (cut < path.length - 1 && path[cut].x * side.x + path[cut].y * side.y < line)
+            {
+                cut++;
+            }
+
+            // The branch must come to the line on this path: a node before the line with
+            // its tips past it is cut on the paths below it.
+            if (path[cut].x * side.x + path[cut].y * side.y < line)
+            {
+                continue;
+            }
+
+            const kept = under[0];
+            erasePath(path, cut + 1);
+            eraseBelow(child, dropped);
+            dropped.delete(kept.id);
+            kept.x = path[cut].x;
+            kept.y = path[cut].y;
+            kept.parent = node.id;
+            node.children[slot] = kept.id;
+            pathToChild.set(kept.id, path.slice(0, cut + 1));
+
+            if (child !== kept.id)
+            {
+                pathToChild.delete(child);
+            }
+
+            clipped++;
+        }
+    }
+
+    // Where branches ran into the names, other letters past the line are in the skeleton
+    // as well, in pieces of their own, and would be painted out of the names as line art
+    // (the same figure: six letters of three names). Past the line only the branches
+    // that are left stay.
+    if (clipped > 0)
+    {
+        for (let y = 0; y < skeleton.height; y++)
+        {
+            for (let x = 0; x < skeleton.width; x++)
+            {
+                if (x * side.x + y * side.y > line + 1)
+                {
+                    skeleton.data[y * skeleton.width + x] = 0;
+                }
+            }
+        }
+
+        for (const path of pathToChild.values())
+        {
+            for (const point of path)
+            {
+                const x = Math.round(point.x);
+                const y = Math.round(point.y);
+
+                if (x >= 0 && y >= 0 && x < skeleton.width && y < skeleton.height)
+                {
+                    skeleton.data[y * skeleton.width + x] = 1;
+                }
+            }
+        }
+    }
+
+    for (let index = nodes.length - 1; index >= 0; index--)
+    {
+        if (dropped.has(nodes[index].id))
+        {
+            nodes.splice(index, 1);
+        }
+    }
+
+    for (let index = tips.length - 1; index >= 0; index--)
+    {
+        if (dropped.has(tips[index].id))
+        {
+            tips.splice(index, 1);
+        }
+    }
+
+    return clipped;
+}
+
+/**
  * Whether any text box lies within reach of a point.
  *
  * @param textBoxes - Boxes of text rows.
@@ -2246,6 +2500,13 @@ export function traceSlantedTree(lineInk: Mask, thickness: number, glyphHeight: 
     if (cycles > 0)
     {
         issues.push({ severity: "warning", code: "skeleton-cycles", message: `${cycles} cycle(s) in the line art were cut; a box or a frame may be joined to the tree`, subject: null });
+    }
+
+    const clipped = clipBranchesAtTipLine(nodes, tips, pathToChild, side, glyphHeight, thickness, skeleton);
+
+    if (clipped > 0)
+    {
+        issues.push({ severity: "info", code: "branches-ended-at-tip-line", message: `${clipped} branch(es) that ran on past the line the tips end on, into their names, were ended at it`, subject: null });
     }
 
     const fans = collapseFans(nodes, tips, pathToChild, Math.max(thickness, 0.4 * glyphHeight), glyphHeight, 5 * thickness, closed);

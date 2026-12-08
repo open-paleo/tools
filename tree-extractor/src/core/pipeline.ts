@@ -39,7 +39,7 @@ import { blankPictures, blankRenders, clearDarkGrounds, eraseTinyLettering, remo
 import { straightenForks } from "./forks.ts";
 import { resolveStaircases } from "./staircase.ts";
 import { normalizeName, scoreName } from "./matching.ts";
-import { clampBox, cropImage, mapPointFromFrame, rotateBox, scaleDocument, translateDocument } from "./geometry.ts";
+import { clampBox, cropImage, mapPointFromFrame, mapPointToFrame, rotateBox, scaleDocument, translateDocument } from "./geometry.ts";
 import { createId, deleteTip, sortChildren } from "./edit.ts";
 
 /**
@@ -1686,6 +1686,46 @@ export function formatTimings(timings: Record<string, number>): string
     }
 
     return parts.join(", ");
+}
+
+/**
+ * Clears from a mask of shapes what lies inside the slanted rows of labels: the fat strokes
+ * of bold letters are shapes like a tip's marker, and a tip moved through them ends in the
+ * middle of a name (Arcucci 2003, five tips of a fan carried one to three letters into
+ * their names, three names left with no tip).
+ *
+ * @param shapes - Mask of shapes, copied.
+ * @param slanted - The slanted labels and their frame.
+ * @returns The copy without the lettering.
+ */
+function clearShapesInSlantedRows(shapes: Mask, slanted: SlantedLabels): Mask
+{
+    const cleared: Mask = { width: shapes.width, height: shapes.height, data: new Uint8Array(shapes.data) };
+    const { zone, frame, lines } = slanted;
+
+    for (let y = Math.max(0, zone.y0); y < Math.min(shapes.height, zone.y1); y++)
+    {
+        for (let x = Math.max(0, zone.x0); x < Math.min(shapes.width, zone.x1); x++)
+        {
+            if (cleared.data[y * shapes.width + x] === 0)
+            {
+                continue;
+            }
+
+            const point = mapPointToFrame(frame, x, y);
+
+            for (const line of lines)
+            {
+                if (point.x >= line.box.x0 && point.x < line.box.x1 && point.y >= line.box.y0 && point.y < line.box.y1)
+                {
+                    cleared.data[y * shapes.width + x] = 0;
+                    break;
+                }
+            }
+        }
+    }
+
+    return cleared;
 }
 
 /**
@@ -3572,7 +3612,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
 
         if (tipMarkers !== null)
         {
-            extendTipsThroughMarkers(document, keepSmallShapes(tipMarkers, maxWidth, maxHeight), thickness, 3);
+            extendTipsThroughMarkers(document, keepSmallShapes(slanted === null ? tipMarkers : clearShapesInSlantedRows(tipMarkers, slanted), maxWidth, maxHeight), thickness, 3);
         }
     }
 

@@ -45,6 +45,12 @@
   turns is now also looked for in the ink itself, for lines four pixels thick or more. A
   stem a glyph or two long between two such uprights is kept whatever row of text it lies
   in.
+- Slanted trees with bold names set against the ends of their branches: where half the
+  tips and more end on one line, a branch that runs on past it and forks in the letters is
+  ended at the line, and the letters past it are no longer painted out as line art; and
+  the fat strokes of letters inside a slanted row are no tip markers, so a tip is not
+  moved into its name.
+
 ## 0.24.0 (2026-12-04)
 
 - A row of text that took in a support value, its tip's node and the tip's branch is cut
