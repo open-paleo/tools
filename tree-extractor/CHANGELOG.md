@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Benchmark: one more gold figure is read with `lift_ground`, four of its names standing
+  on a dark purple clade box and being lost without it.
 - Trees drawn with rounded corners: two names on a bracket the size of a letter get their
   tips and a node of their own, a name at the rounded end of a node's line gets a tip of
   that node, and an elbow that leads on to a node found at the next elbow gets its tip
