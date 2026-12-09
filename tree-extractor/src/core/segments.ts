@@ -514,7 +514,7 @@ function measureMaskShare(mask: Mask, box: Box): number
  * @param margin - How far each row was widened past its letters, in pixels; 0 for not at all.
  * @returns Parts of the piece outside every text row.
  */
-function clipToTextRows(box: Box, textRows: Array<Box>, minRun: number, lineArt: Mask, reachRows: Array<Box> | null, knownLines: Mask | null, uprights: Array<Box> = [], margin = 0): Array<Box>
+function clipToTextRows(box: Box, textRows: Array<Box>, minRun: number, lineArt: Mask, reachRows: Array<Box> | null, knownLines: Mask | null, uprights: Array<Box> = [], margin = 0, ink: Mask | null = null): Array<Box>
 {
     const height = box.y1 - box.y0;
     const blocked = new Array<Box>();
@@ -593,7 +593,11 @@ function clipToTextRows(box: Box, textRows: Array<Box>, minRun: number, lineArt:
         // The edge is that of the row's letters: a rough row that took in the label's range
         // bar and its stub stands taller than its text, and the branch of the tip above
         // would run through it (Rauhut 2019's Suchomimus, over Baryonyx).
-        const alongEdge = middle > reach.y1 - 2 || middle < reach.y0 + 2;
+        // Or along the edge of the lettering it passes: a rough row that took a clade's
+        // name under the branch together with the tip's name after the branch's end is as
+        // tall as the two, and the branch runs through it, over the first and level with
+        // the second (Fonseca 2024, the name of the pterosaur line under its branch).
+        const alongEdge = middle > reach.y1 - 2 || middle < reach.y0 + 2 || (ink !== null && margin > 0 && isBesideLettering(ink, box, row, margin));
 
         // Or it reaches the row from outside its letters, starting a glyph before the first or
         // ending a glyph after the last: the branch above a label that stands a pixel or two
@@ -653,6 +657,49 @@ function clipToTextRows(box: Box, textRows: Array<Box>, minRun: number, lineArt:
     }
 
     return parts;
+}
+
+/**
+ * Whether all the lettering a line passes within a row lies on one side of it, with a clear
+ * strip between: the line then runs over or under that lettering, not through it.
+ *
+ * @param ink - Every mark of ink, lettering with the lines.
+ * @param box - The line.
+ * @param row - The row of text it enters.
+ * @param glyph - Letter height.
+ * @returns True when the lettering is all above or all below, and there is enough of it.
+ */
+function isBesideLettering(ink: Mask, box: Box, row: Box, glyph: number): boolean
+{
+    const x0 = Math.max(box.x0, row.x0);
+    const x1 = Math.min(box.x1, row.x1);
+    let above = 0;
+    let below = 0;
+
+    // Two glyphs of the row at the least: less is the start of a name set in the line.
+    // And a row of two lines' height: in a row of one, a line level with the letters'
+    // edge is at the row's own edge, which is looked at before this.
+    if (x1 - x0 < 2 * glyph || row.y1 - row.y0 < 1.8 * glyph)
+    {
+        return false;
+    }
+
+    for (let x = x0; x < x1; x++)
+    {
+        for (let y = Math.max(0, row.y0); y < box.y0 - 1; y++)
+        {
+            above += ink.data[y * ink.width + x];
+        }
+
+        for (let y = box.y1 + 1; y < Math.min(ink.height, row.y1); y++)
+        {
+            below += ink.data[y * ink.width + x];
+        }
+    }
+
+    // Lettering, and not a speck: half a letter's square of ink at the least (Ramirez-Velasco
+    // 2021, range bars as thick as the type with a few pixels of a name's edge beside them).
+    return (above === 0 || below === 0) && above + below >= 0.5 * glyph * glyph;
 }
 
 /**
@@ -1842,7 +1889,7 @@ export function extractSegments(
     // least as long as it is thick; text has already been cut away.
     for (const piece of pieces)
     {
-        for (const part of clipToTextRows(piece, textRows, minHorizontalRun, lineArt, reachRows, knownLines, verticalBoxes, reachRows === null ? 0 : window))
+        for (const part of clipToTextRows(piece, textRows, minHorizontalRun, lineArt, reachRows, knownLines, verticalBoxes, reachRows === null ? 0 : window, ink))
         {
             if (part.x1 - part.x0 >= part.y1 - part.y0)
             {

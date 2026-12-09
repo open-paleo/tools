@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A branch with a clade's name printed under its last stretch is no longer cut short at
+  that name where the first pass over the text took it and the tip's name after the
+  branch's end for one row two lines tall: the branch is left whole where all the
+  lettering it passes in the row lies on one side of it.
 - Benchmark: one more gold figure is read with `lift_ground`, four of its names standing
   on a dark purple clade box and being lost without it.
 - Trees drawn with rounded corners: two names on a bracket the size of a letter get their

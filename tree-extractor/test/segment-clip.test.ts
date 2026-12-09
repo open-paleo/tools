@@ -371,3 +371,48 @@ test("a branch that ends at a tip's marker is joined to nothing past the name af
     assert.equal(joined.horizontals.length, 1);
     assert.equal(held.horizontals.length, 2);
 });
+
+/**
+ * A long branch with a clade's name under its last stretch and a tip's name after its end,
+ * the two names in one row of text two lines tall.
+ *
+ * @param over - Whether lettering stands over the branch as well, as with a name set in it.
+ * @returns Where the branch found ends.
+ */
+function measureBranchThroughRow(over: boolean): number
+{
+    const lineArt: Mask = { width: 700, height: 300, data: new Uint8Array(700 * 300) };
+
+    fill(lineArt, 50, 100, 400, 102);
+
+    const ink: Mask = { width: 700, height: 300, data: new Uint8Array(lineArt.data) };
+
+    fill(ink, 300, 106, 380, 116);
+    fill(ink, 420, 96, 600, 110);
+
+    if (over)
+    {
+        fill(ink, 300, 90, 380, 98);
+    }
+
+    const rows: Array<Box> = [{ x0: 300, y0: over ? 88 : 98, x1: 600, y1: 118 }];
+    const found = extractSegments(lineArt, 14, 12, 0, 0, ink, 10, rows, 0.4, null, rows, null);
+    let end = 0;
+
+    for (const horizontal of found.horizontals)
+    {
+        end = Math.max(end, horizontal.box.x1);
+    }
+
+    return end;
+}
+
+test("a branch runs on over a clade's name that a row of text took in with the tip's name", () =>
+{
+    assert.ok(measureBranchThroughRow(false) >= 398);
+});
+
+test("a branch with lettering over and under it inside a row of text stops at the row", () =>
+{
+    assert.ok(measureBranchThroughRow(true) <= 300);
+});
