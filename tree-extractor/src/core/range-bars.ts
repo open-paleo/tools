@@ -164,6 +164,11 @@ export function carryTipsThroughBars(document: ExtractionDocument, image: RgbaIm
 const stubDarkest = 128;
 
 /**
+ * Brightest channel a pixel of a node's black disc may have.
+ */
+const discDarkest = 100;
+
+/**
  * Least spread between a pixel's channels for it to be a mark by its color alone.
  */
 const stubColored = 100;
@@ -1101,22 +1106,36 @@ export function recoverDiscTips(document: ExtractionDocument, image: RgbaImage):
     const glyph = document.glyphHeight;
     let made = 0;
 
+    // Only on lines thin against the type: a line as thick as a letter is tall is a blot
+    // of that size wherever it ends (Yu 2018, fig. 4).
+    if (3 * document.profile.lineThickness > glyph)
+    {
+        return [];
+    }
+
+    // Black ink: a disc on a node is drawn in black, and the end of a bar in a dark color
+    // is not one (Zanno 2009, fig. 2, a navy bar with a legend's two rows beside it).
     function isInk(x: number, y: number): boolean
     {
         const offset = 4 * (y * width + x);
 
-        return x >= 0 && y >= 0 && x < width && y < height && 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < stubDarkest;
+        return x >= 0 && y >= 0 && x < width && y < height && Math.max(data[offset], data[offset + 1], data[offset + 2]) < discDarkest;
     }
 
-    // Whether a round blot of ink the size of a letter is centered on a point: seven
-    // tenths of the square inside it dark, and the square around it, three quarters of a
-    // glyph out, a quarter dark at the most.
+    // Whether a round blot of ink the size of a letter is centered on a point: six
+    // tenths of the square inside it dark, a number in white being printed on some, and
+    // each side of the square around it, three quarters of a glyph out, a third dark at the
+    // most. The end of a dark bar has the bar on one side (Zanno 2009, fig. 2), and so
+    // has a line as thick as the type (Yu 2018, fig. 4).
     function isDisc(x: number, y: number): boolean
     {
         const inner = Math.max(2, Math.round(0.3 * glyph));
         const outer = Math.round(0.75 * glyph) + 1;
         let dark = 0;
-        let around = 0;
+        let above = 0;
+        let below = 0;
+        let before = 0;
+        let after = 0;
 
         for (let dy = -inner; dy <= inner; dy++)
         {
@@ -1128,10 +1147,13 @@ export function recoverDiscTips(document: ExtractionDocument, image: RgbaImage):
 
         for (let step = -outer; step <= outer; step++)
         {
-            around += (isInk(x + step, y - outer) ? 1 : 0) + (isInk(x + step, y + outer) ? 1 : 0) + (isInk(x - outer, y + step) ? 1 : 0) + (isInk(x + outer, y + step) ? 1 : 0);
+            above += isInk(x + step, y - outer) ? 1 : 0;
+            below += isInk(x + step, y + outer) ? 1 : 0;
+            before += isInk(x - outer, y + step) ? 1 : 0;
+            after += isInk(x + outer, y + step) ? 1 : 0;
         }
 
-        return dark >= 0.7 * (2 * inner + 1) * (2 * inner + 1) && around <= 0.25 * 4 * (2 * outer + 1);
+        return dark >= 0.6 * (2 * inner + 1) * (2 * inner + 1) && 3 * Math.max(above, below, before, after) <= 2 * outer + 1;
     }
 
     for (const row of document.textLines)
@@ -1163,8 +1185,9 @@ export function recoverDiscTips(document: ExtractionDocument, image: RgbaImage):
             const other = Math.round((own.box.y0 + own.box.y1) / 2);
             const apart = Math.abs(other - middle);
 
-            // The next row, and a name that begins where the tip's does.
-            if (apart < 1.2 * glyph || apart > 2.5 * glyph || Math.abs(row.box.x0 - own.box.x0) > glyph || row.box.x0 > tip.x + 4 * glyph)
+            // The next row, and a name that begins where the tip's does, or two glyphs
+            // after it: a row may have taken in the arm that leads to it.
+            if (apart < 1.2 * glyph || apart > 2.5 * glyph || Math.abs(row.box.x0 - own.box.x0) > 2 * glyph || row.box.x0 > tip.x + 4 * glyph)
             {
                 continue;
             }
@@ -1173,7 +1196,8 @@ export function recoverDiscTips(document: ExtractionDocument, image: RgbaImage):
             // looked for that far up and down.
             const center = Math.round((other + middle) / 2);
 
-            for (let x = Math.round(tip.x) - 2; x <= tip.x + 2 * glyph && x < Math.min(row.box.x0, own.box.x0) - glyph / 2 && column < 0; x++)
+            // From a glyph before the tip: a branch that crosses the disc ends at its far side.
+            for (let x = Math.round(tip.x - glyph); x <= tip.x + 2 * glyph && x < Math.max(row.box.x0, own.box.x0) - glyph / 2 && column < 0; x++)
             {
                 if (isDisc(x, center) || isDisc(x, center - 2) || isDisc(x, center + 2))
                 {
@@ -1337,6 +1361,110 @@ export function recoverMiddleTips(document: ExtractionDocument, image: RgbaImage
     }
 
     return made === 0 ? [] : [{ severity: "info", code: "middle-tips-recovered", message: `${made} tip(s) added for the middle name of three on a node, level with the node's stem`, subject: null }];
+}
+
+/**
+ * Joins a named tip that hangs on nothing to the named tip of the next row, where pieces of
+ * one upright stand between the two: the node of a pair whose line is pale and came out
+ * broken, with the one tip left at its foot and the other handed to the node behind
+ * (Fonseca 2024, the last pair of a ladder, on lines one pixel thick).
+ *
+ * The two rows are neighbors and begin together. Uprights in one column, right of the
+ * joined tip's end and no more than two glyphs before the names, cover six tenths of the
+ * height between the two rows' middles.
+ *
+ * @param document - Extraction document, after labels were assigned; changed in place.
+ * @returns A note when tips were joined.
+ */
+export function joinLooseSisterTips(document: ExtractionDocument): Array<QcIssue>
+{
+    const glyph = document.glyphHeight;
+    let made = 0;
+
+    // The row of a tip, or null.
+    function findRow(tip: Tip): TextLine | null
+    {
+        for (const line of document.textLines)
+        {
+            if (line.id === tip.textLine)
+            {
+                return line;
+            }
+        }
+
+        return null;
+    }
+
+    for (const loose of document.tips)
+    {
+        const row = findRow(loose);
+
+        if (loose.parent !== null || row === null || row.frame !== undefined)
+        {
+            continue;
+        }
+
+        const middle = (row.box.y0 + row.box.y1) / 2;
+        const column = Math.round(loose.x);
+
+        for (const sister of document.tips)
+        {
+            const own = findRow(sister);
+            const other = own === null ? 0 : (own.box.y0 + own.box.y1) / 2;
+            const apart = Math.abs(other - middle);
+
+            if (loose.parent !== null || own === null || sister.parent === null || apart < 0.8 * glyph || apart > 2.5 * glyph || Math.abs(own.box.x0 - row.box.x0) > glyph / 2 || sister.x > column || row.box.x0 - column > 2 * glyph)
+            {
+                continue;
+            }
+
+            let covered = 0;
+
+            for (const vertical of document.verticals)
+            {
+                const { box } = vertical;
+
+                if (box.x0 <= column + 2 && box.x1 >= column - 2)
+                {
+                    covered += Math.max(0, Math.min(box.y1, Math.max(other, middle)) - Math.max(box.y0, Math.min(other, middle)));
+                }
+            }
+
+            let parent: TreeNode | null = null;
+
+            for (const node of document.nodes)
+            {
+                parent = node.id === sister.parent ? node : parent;
+            }
+
+            if (covered < 0.6 * apart || parent === null)
+            {
+                continue;
+            }
+
+            const node: TreeNode = {
+                id: createId(document, "n"),
+                x: column,
+                y0: Math.min(other, middle),
+                y1: Math.max(other, middle),
+                attachY: (other + middle) / 2,
+                parent: parent.id,
+                children: other < middle ? [sister.id, loose.id] : [loose.id, sister.id],
+                textLine: null,
+                label: null,
+                source: "traced",
+                age: null,
+            };
+
+            parent.children[parent.children.indexOf(sister.id)] = node.id;
+            sister.parent = node.id;
+            loose.parent = node.id;
+            document.nodes.push(node);
+            made++;
+        }
+    }
+
+    return made === 0 ? [] : [{ severity: "info", code: "loose-sister-tips-joined", message: `${made} named tip(s) that hung on nothing were joined to the tip of the next row, on the broken line of their node`, subject: null }];
 }
 
 /**

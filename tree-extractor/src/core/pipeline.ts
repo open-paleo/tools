@@ -31,7 +31,7 @@ import { drawSquareMarkers } from "./tip-squares.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
-import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
+import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinLooseSisterTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
 import { splitLadderNodes } from "./ladders.ts";
 import { pairLevelNames, pairStackedNames } from "./level-names.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
@@ -3966,6 +3966,7 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     // it is looked for in the line ink and added before labels are read.
     document.qc.push(...recoverAlignedTips(document, lineInk, thickness, minHorizontalRun));
     document.qc.push(...(slantedTrace === null ? recoverDiscTips(document, image) : []));
+    document.qc.push(...(slantedTrace === null ? joinLooseSisterTips(document) : []));
     document.qc.push(...(slantedTrace === null ? recoverMiddleTips(document, image) : []));
     document.qc.push(...dropAxisTips(document, glyphHeight));
 

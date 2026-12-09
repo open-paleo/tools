@@ -5,7 +5,7 @@ import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../
 import { createEmptyProfile } from "../src/core/profile.ts";
 import type { Mask } from "../src/core/types.ts";
 import { joinNamesUnderAges, pairShortNames } from "../src/core/labels.ts";
-import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
+import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinLooseSisterTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
 const slate = [76, 92, 118];
@@ -822,4 +822,48 @@ test("recoverMiddleTips: a name between two tips with no stub past the node's li
 
     assert.equal(document.tips.length, 2);
     assert.equal(document.textLines[2].role, "unassigned");
+});
+
+/**
+ * Builds a named tip on the root and a named tip of the next row that hangs on nothing.
+ *
+ * @returns The document.
+ */
+function createDocumentWithLooseTip(): ExtractionDocument
+{
+    const loose = createTip("t2", 60, 102, "l2");
+    const document = createDocument(
+        [createTip("t1", 40, 80, "l1"), loose],
+        [
+            { id: "l1", box: { x0: 70, y0: 74, x1: 230, y1: 86 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 70, y0: 96, x1: 250, y1: 108 }, glyphCount: 14, role: "tip", ocr: null },
+        ],
+    );
+
+    loose.parent = null;
+    document.nodes[0].children = ["t1"];
+
+    return document;
+}
+
+test("joinLooseSisterTips: a named tip on nothing joins the tip of the row above over the pieces of their node's line", () =>
+{
+    const document = createDocumentWithLooseTip();
+
+    document.verticals.push({ id: "v1", orientation: "vertical", box: { x0: 59, y0: 80, x1: 61, y1: 86 } });
+    document.verticals.push({ id: "v2", orientation: "vertical", box: { x0: 59, y0: 90, x1: 61, y1: 102 } });
+
+    assert.equal(joinLooseSisterTips(document).length, 1);
+    assert.deepEqual(document.nodes[1].children, ["t1", "t2"]);
+    assert.equal(document.nodes[1].parent, "n1");
+    assert.deepEqual(document.nodes[0].children, [document.nodes[1].id]);
+    assert.equal(document.tips[1].parent, document.nodes[1].id);
+});
+
+test("joinLooseSisterTips: a named tip on nothing with no line between it and the row above is left", () =>
+{
+    const document = createDocumentWithLooseTip();
+
+    assert.equal(joinLooseSisterTips(document).length, 0);
+    assert.equal(document.tips[1].parent, null);
 });

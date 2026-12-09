@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A named tip that hangs on nothing is joined to the named tip of the next row where
+  pieces of one upright stand between the two: the node of a pair whose pale line came
+  out broken (`loose-sister-tips-joined`).
+- The disc of a node is found where a branch crosses it, where it carries a number in
+  white, and where the row above took in the arm that leads to it. It must be black, and
+  the step is left out where the lines are a third as thick as the type is tall or more.
 - Two names with the disc of their node midway between them, before both, share a node
   where the disc's arms are too thin and pale to follow (`disc-tips-recovered`).
 - The middle name of three on a node, level with the stem that comes to the node, gets a
