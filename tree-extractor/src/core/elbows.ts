@@ -110,6 +110,28 @@ function hasBranchTo(document: ExtractionDocument, vertical: Segment, x: number,
 }
 
 /**
+ * Whether a horizontal a glyph long or more ends at a tip, coming from the left.
+ *
+ * @param document - Extraction document.
+ * @param tip - The tip.
+ * @returns True when the tip is the end of a branch.
+ */
+function hasBranchEndingAt(document: ExtractionDocument, tip: Tip): boolean
+{
+    for (const horizontal of document.horizontals)
+    {
+        const { box } = horizontal;
+
+        if (Math.abs(box.x1 - tip.x) <= 2 && tip.y >= box.y0 - 1 && tip.y <= box.y1 + 1 && box.x1 - box.x0 >= document.glyphHeight)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * Finds where a stem comes to a vertical from the left, between its ends.
  *
  * @param document - Extraction document.
@@ -213,6 +235,25 @@ function recoverElbowTipsOnce(document: ExtractionDocument): Array<QcIssue>
             }
         }
 
+        // Or the tip of the branch that comes to the far end from the left and stops a
+        // glyph short of it, at a support value printed in the corner (Fonseca 2024, "62"
+        // before the node of the pterosaur line).
+        let short = false;
+
+        if (elbowTip === null)
+        {
+            for (const tip of document.tips)
+            {
+                const gap = vertical.box.x0 - tip.x;
+
+                if (tip.parent !== null && gap > 0 && gap <= 1.5 * glyph && Math.abs(tip.y - farY) <= document.profile.lineThickness + 2 && hasBranchEndingAt(document, tip))
+                {
+                    elbowTip = tip;
+                    short = true;
+                }
+            }
+        }
+
         // Or the tip at the end of a branch that leaves the far end: the vertical then turned
         // one corner more before the trace called it a tip.
         if (elbowTip === null)
@@ -302,6 +343,7 @@ function recoverElbowTipsOnce(document: ExtractionDocument): Array<QcIssue>
         if (!branched && elbowTip !== null)
         {
             elbowTip.x = vertical.box.x1;
+            elbowTip.y = short ? farY : elbowTip.y;
         }
 
         for (const other of document.nodes)

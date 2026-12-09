@@ -72,3 +72,53 @@ test("recoverElbowTips: an elbow that leads to a node made at the next elbow get
     assert.equal(outer.children.length, 2);
     assert.ok(outer.children.includes(inner.id));
 });
+
+/**
+ * Builds a document with an upright, a name at its upper end, and a named tip whose branch
+ * comes toward its lower end from the left.
+ *
+ * @param end - Where that branch ends; the upright begins at 49.
+ * @returns The document.
+ */
+function createDocumentWithShortBranch(end: number): ExtractionDocument
+{
+    return {
+        version: 1,
+        image: { width: 400, height: 200, source: null, region: null, quarterTurns: 0 },
+        horizontals: [createSegment("h1", "horizontal", 5, 99, end, 101)],
+        verticals: [createSegment("v1", "vertical", 49, 60, 52, 100)],
+        textLines: [createRow("l1", 70, 60, "unassigned"), createRow("l2", 70, 104, "tip")],
+        nodes: [{ id: "n1", x: 4, y0: 40, y1: 160, attachY: null, parent: null, children: ["t1"], textLine: null, label: null, source: "traced", age: null }],
+        tips: [{ id: "t1", x: end, y: 100, parent: "n1", textLine: "l2", label: null, match: null, source: "traced", age: null }],
+        root: "n1",
+        qc: [],
+        rejectedVerticals: [],
+        branches: [],
+        glyphHeight: 12,
+        profile: createEmptyProfile(),
+        timings: {},
+    };
+}
+
+test("recoverElbowTips: a branch that stops a glyph short of an upright's end is the stem of its node", () =>
+{
+    const document = createDocumentWithShortBranch(35);
+
+    recoverElbowTips(document);
+
+    assert.equal(document.tips.length, 2);
+    assert.equal(document.textLines[0].role, "tip");
+    assert.equal(document.tips[0].x, 52);
+    assert.equal(document.nodes[1].parent, "n1");
+    assert.equal(document.nodes[1].children.length, 2);
+});
+
+test("recoverElbowTips: a branch that ends well before an upright is left as it is", () =>
+{
+    const document = createDocumentWithShortBranch(20);
+
+    recoverElbowTips(document);
+
+    assert.equal(document.tips.length, 1);
+    assert.equal(document.textLines[0].role, "unassigned");
+});

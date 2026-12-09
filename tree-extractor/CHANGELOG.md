@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A name at one end of a short upright gets its tip where the branch that comes to the
+  upright's other end stops a glyph short of it, at a support value printed in the corner.
 - A branch with a clade's name printed under its last stretch is no longer cut short at
   that name where the first pass over the text took it and the tip's name after the
   branch's end for one row two lines tall: the branch is left whole where all the
