@@ -1083,6 +1083,263 @@ export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaI
 }
 
 /**
+ * Gives a tip to a name that stands under or over a named tip's name with a disc midway
+ * between the two rows, before them: the disc on the node the two tips share, whose arms
+ * are too thin and pale to follow (Fonseca 2024, pairs of tips on a numbered black disc
+ * with arms one pixel thick). The disc stands for the node.
+ *
+ * Run after the other steps that find a tip for a name left over: a name next to a disc
+ * that belongs to the row on its other side is theirs to place (Cau 2018, fig. 3).
+ *
+ * @param document - Extraction document, after labels were assigned; changed in place.
+ * @param image - The figure in the document's frame.
+ * @returns A note when tips were made.
+ */
+export function recoverDiscTips(document: ExtractionDocument, image: RgbaImage): Array<QcIssue>
+{
+    const { width, height, data } = image;
+    const glyph = document.glyphHeight;
+    let made = 0;
+
+    function isInk(x: number, y: number): boolean
+    {
+        const offset = 4 * (y * width + x);
+
+        return x >= 0 && y >= 0 && x < width && y < height && 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < stubDarkest;
+    }
+
+    // Whether a round blot of ink the size of a letter is centered on a point: seven
+    // tenths of the square inside it dark, and the square around it, three quarters of a
+    // glyph out, a quarter dark at the most.
+    function isDisc(x: number, y: number): boolean
+    {
+        const inner = Math.max(2, Math.round(0.3 * glyph));
+        const outer = Math.round(0.75 * glyph) + 1;
+        let dark = 0;
+        let around = 0;
+
+        for (let dy = -inner; dy <= inner; dy++)
+        {
+            for (let dx = -inner; dx <= inner; dx++)
+            {
+                dark += isInk(x + dx, y + dy) ? 1 : 0;
+            }
+        }
+
+        for (let step = -outer; step <= outer; step++)
+        {
+            around += (isInk(x + step, y - outer) ? 1 : 0) + (isInk(x + step, y + outer) ? 1 : 0) + (isInk(x - outer, y + step) ? 1 : 0) + (isInk(x + outer, y + step) ? 1 : 0);
+        }
+
+        return dark >= 0.7 * (2 * inner + 1) * (2 * inner + 1) && around <= 0.25 * 4 * (2 * outer + 1);
+    }
+
+    for (const row of document.textLines)
+    {
+        if (row.role !== "unassigned" || row.glyphCount < 4 || row.frame !== undefined)
+        {
+            continue;
+        }
+
+        const middle = Math.round((row.box.y0 + row.box.y1) / 2);
+        let sister: Tip | null = null;
+        let column = -1;
+        let sisterMiddle = 0;
+
+        for (const tip of document.tips)
+        {
+            let own: TextLine | null = null;
+
+            for (const line of document.textLines)
+            {
+                own = line.id === tip.textLine ? line : own;
+            }
+
+            if (own === null || tip.parent === null || own.frame !== undefined)
+            {
+                continue;
+            }
+
+            const other = Math.round((own.box.y0 + own.box.y1) / 2);
+            const apart = Math.abs(other - middle);
+
+            // The next row, and a name that begins where the tip's does.
+            if (apart < 1.2 * glyph || apart > 2.5 * glyph || Math.abs(row.box.x0 - own.box.x0) > glyph || row.box.x0 > tip.x + 4 * glyph)
+            {
+                continue;
+            }
+
+            // A row's middle lies a pixel or two off its branch's height, so the disc is
+            // looked for that far up and down.
+            const center = Math.round((other + middle) / 2);
+
+            for (let x = Math.round(tip.x) - 2; x <= tip.x + 2 * glyph && x < Math.min(row.box.x0, own.box.x0) - glyph / 2 && column < 0; x++)
+            {
+                if (isDisc(x, center) || isDisc(x, center - 2) || isDisc(x, center + 2))
+                {
+                    column = x;
+                    sister = tip;
+                    sisterMiddle = other;
+                }
+            }
+        }
+
+        let parent: TreeNode | null = null;
+
+        for (const node of document.nodes)
+        {
+            parent = sister !== null && node.id === sister.parent ? node : parent;
+        }
+
+        if (sister === null || parent === null)
+        {
+            continue;
+        }
+
+        const tip: Tip = { id: createId(document, "t"), x: row.box.x0 - 2, y: middle, parent: null, textLine: row.id, label: null, match: null, source: "traced", age: null };
+        const node: TreeNode = {
+            id: createId(document, "n"),
+            x: column,
+            y0: Math.min(sisterMiddle, middle),
+            y1: Math.max(sisterMiddle, middle),
+            attachY: (sisterMiddle + middle) / 2,
+            parent: parent.id,
+            children: sisterMiddle < middle ? [sister.id, tip.id] : [tip.id, sister.id],
+            textLine: null,
+            label: null,
+            source: "traced",
+            age: null,
+        };
+
+        tip.parent = node.id;
+        parent.children[parent.children.indexOf(sister.id)] = node.id;
+        sister.parent = node.id;
+        document.tips.push(tip);
+        document.nodes.push(node);
+        row.role = "tip";
+        made++;
+    }
+
+    return made === 0 ? [] : [{ severity: "info", code: "disc-tips-recovered", message: `${made} tip(s) added for a name under or over a named tip's, with the disc of their node between the two`, subject: null }];
+}
+
+/**
+ * Gives a tip to the middle name of three on a node, level with the stem that comes to the
+ * node: its stub is the stem carried on past the node's line, a few pixels of it, and no
+ * branch is seen to leave there (Fonseca 2024, the second of three species on one node).
+ *
+ * The name's row has no tip and stands at the height the node's stem arrives at, between
+ * the rows of two tips of the node, one over and one under it, and begins where they do.
+ * Ink as dark as the stem runs on past the node's line for three pixels or more.
+ *
+ * @param document - Extraction document, after labels were assigned; changed in place.
+ * @param image - The figure in the document's frame.
+ * @returns A note when tips were made.
+ */
+export function recoverMiddleTips(document: ExtractionDocument, image: RgbaImage): Array<QcIssue>
+{
+    const { width, height, data } = image;
+    const glyph = document.glyphHeight;
+    const thickness = Math.max(1, Math.round(document.profile.lineThickness));
+    let made = 0;
+
+    function measureLuminance(x: number, y: number): number
+    {
+        const offset = 4 * (y * width + x);
+
+        return x >= 0 && y >= 0 && x < width && y < height ? 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] : 255;
+    }
+
+    // The row of a tip of a node that begins where a row does, or null.
+    function findRowOfChild(node: TreeNode, tip: Tip, row: TextLine): TextLine | null
+    {
+        if (tip.parent !== node.id)
+        {
+            return null;
+        }
+
+        for (const line of document.textLines)
+        {
+            if (line.id === tip.textLine && Math.abs(line.box.x0 - row.box.x0) <= glyph / 2)
+            {
+                return line;
+            }
+        }
+
+        return null;
+    }
+
+    for (const row of document.textLines)
+    {
+        if (row.role !== "unassigned" || row.glyphCount < 4 || row.frame !== undefined)
+        {
+            continue;
+        }
+
+        const middle = (row.box.y0 + row.box.y1) / 2;
+
+        for (const node of document.nodes)
+        {
+            const level = node.attachY === null ? -1 : Math.round(node.attachY);
+            const lead = row.box.x0 - node.x;
+
+            if (row.role !== "unassigned" || level < 0 || Math.abs(level - middle) > glyph / 3 || lead < 0.3 * glyph || lead > 2.5 * glyph)
+            {
+                continue;
+            }
+
+            // A tip of the node on each side, a row or two off, and none at this height.
+            let upper: Tip | null = null;
+            let lower: Tip | null = null;
+            let taken = false;
+
+            for (const tip of document.tips)
+            {
+                const own = findRowOfChild(node, tip, row);
+                const offset = own === null ? 0 : (own.box.y0 + own.box.y1) / 2 - middle;
+
+                taken = taken || (tip.parent === node.id && Math.abs(tip.y - level) <= glyph / 2);
+                upper = own !== null && offset < -0.8 * glyph && offset >= -2.5 * glyph ? tip : upper;
+                lower = own !== null && offset > 0.8 * glyph && offset <= 2.5 * glyph ? tip : lower;
+            }
+
+            for (const child of document.nodes)
+            {
+                taken = taken || (child.parent === node.id && child.attachY !== null && Math.abs(child.attachY - level) <= glyph / 2);
+            }
+
+            if (upper === null || lower === null || taken)
+            {
+                continue;
+            }
+
+            // The stem before the node's line, and the same ink after it.
+            const stem = measureLuminance(Math.round(node.x) - thickness - 2, level);
+            let end = Math.round(node.x) + thickness + 1;
+
+            while (stem < 200 && end < row.box.x0 && Math.min(measureLuminance(end, level), measureLuminance(end, level - 1), measureLuminance(end, level + 1)) <= stem + 40)
+            {
+                end++;
+            }
+
+            if (end - (Math.round(node.x) + thickness + 1) < 3)
+            {
+                continue;
+            }
+
+            const tip: Tip = { id: createId(document, "t"), x: end, y: level, parent: node.id, textLine: row.id, label: null, match: null, source: "traced", age: null };
+
+            node.children.splice(node.children.indexOf(lower.id), 0, tip.id);
+            document.tips.push(tip);
+            row.role = "tip";
+            made++;
+        }
+    }
+
+    return made === 0 ? [] : [{ severity: "info", code: "middle-tips-recovered", message: `${made} tip(s) added for the middle name of three on a node, level with the node's stem`, subject: null }];
+}
+
+/**
  * Gives a tip to a name at the rounded end of a node's line: the line stops, turns through
  * a quarter circle and runs a glyph or so to the name, and the turn and the stub, the size
  * of a letter, are taken for lettering with the name (Zhou 2026, the first and the last

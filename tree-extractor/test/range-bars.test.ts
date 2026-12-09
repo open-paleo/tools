@@ -5,7 +5,7 @@ import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../
 import { createEmptyProfile } from "../src/core/profile.ts";
 import type { Mask } from "../src/core/types.ts";
 import { joinNamesUnderAges, pairShortNames } from "../src/core/labels.ts";
-import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
+import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
 const slate = [76, 92, 118];
@@ -729,4 +729,97 @@ test("recoverRoundedEndTips: a row past the end of a node's line with no stub fr
 
     assert.equal(recoverRoundedEndTips(document, image).length, 0);
     assert.equal(document.tips.length, 2);
+});
+
+test("recoverDiscTips: a disc between two names stands for their node where its arms are too pale to see", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    // The parent's line, a branch, and a round blot on its end, midway between the names.
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 20, 90, 60, 93, black);
+
+    for (let y = -5; y <= 5; y++)
+    {
+        for (let x = -5; x <= 5; x++)
+        {
+            if (x * x + y * y <= 25)
+            {
+                fill(image, 64 + x, 91 + y, 65 + x, 92 + y, black);
+            }
+        }
+    }
+
+    drawLettering(image, 84, 230, 80);
+    drawLettering(image, 84, 250, 102);
+
+    const document = createDocument(
+        [createTip("t1", 58, 91, "l1")],
+        [
+            { id: "l1", box: { x0: 84, y0: 74, x1: 230, y1: 86 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 84, y0: 96, x1: 250, y1: 108 }, glyphCount: 14, role: "unassigned", ocr: null },
+        ],
+    );
+    const issues = recoverDiscTips(document, image);
+
+    assert.equal(issues.length, 1);
+    assert.equal(document.tips.length, 2);
+    assert.deepEqual(document.nodes[1].children, ["t1", document.tips[1].id]);
+    assert.equal(document.textLines[1].role, "tip");
+});
+
+/**
+ * Draws a node of two named tips with its stem, and a third name between the two at the
+ * stem's height, and runs the step for the middle tip.
+ *
+ * @param stub - Whether the stem runs on past the node's line toward the third name.
+ * @returns The document after the step.
+ */
+function recoverMiddleTipOfThree(stub: boolean): ExtractionDocument
+{
+    const image = createImage(600, 200, ground);
+
+    fill(image, 99, 60, 102, 121, black);
+    fill(image, 60, 89, 100, 92, black);
+
+    if (stub)
+    {
+        fill(image, 102, 89, 110, 92, black);
+    }
+
+    const first = createTip("t1", 100, 60, "l1");
+    const second = createTip("t2", 100, 120, "l2");
+    const document = createDocument(
+        [first, second],
+        [
+            { id: "l1", box: { x0: 112, y0: 54, x1: 240, y1: 66 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 112, y0: 114, x1: 240, y1: 126 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l3", box: { x0: 112, y0: 84, x1: 240, y1: 96 }, glyphCount: 12, role: "unassigned", ocr: null },
+        ],
+    );
+
+    first.parent = "n2";
+    second.parent = "n2";
+    document.nodes[0].children = ["n2"];
+    document.nodes.push({ id: "n2", x: 100, y0: 60, y1: 120, attachY: 90, parent: "n1", children: ["t1", "t2"], textLine: null, label: null, source: "traced", age: null });
+    recoverMiddleTips(document, image);
+
+    return document;
+}
+
+test("recoverMiddleTips: the middle name of three, level with the node's stem, gets a tip between the two", () =>
+{
+    const document = recoverMiddleTipOfThree(true);
+
+    assert.equal(document.tips.length, 3);
+    assert.deepEqual(document.nodes[1].children, ["t1", document.tips[2].id, "t2"]);
+    assert.equal(document.textLines[2].role, "tip");
+});
+
+test("recoverMiddleTips: a name between two tips with no stub past the node's line is left", () =>
+{
+    const document = recoverMiddleTipOfThree(false);
+
+    assert.equal(document.tips.length, 2);
+    assert.equal(document.textLines[2].role, "unassigned");
 });

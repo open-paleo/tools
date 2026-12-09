@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Two names with the disc of their node midway between them, before both, share a node
+  where the disc's arms are too thin and pale to follow (`disc-tips-recovered`).
+- The middle name of three on a node, level with the stem that comes to the node, gets a
+  tip where the stem's ink runs on past the node's line (`middle-tips-recovered`).
 - A name at one end of a short upright gets its tip where the branch that comes to the
   upright's other end stops a glyph short of it, at a support value printed in the corner.
 - A branch with a clade's name printed under its last stretch is no longer cut short at
