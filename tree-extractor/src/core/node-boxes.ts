@@ -106,6 +106,21 @@ export type LetteredBox = {
 };
 
 /**
+ * Two pies that overlap on a slant, by their places in the survey.
+ */
+type PieStep = {
+    /**
+     * The pie nearer the root.
+     */
+    parent: number;
+
+    /**
+     * The pie further along, whose stem leaves the parent's upright.
+     */
+    child: number;
+};
+
+/**
  * Result of reading the lettered boxes of a figure.
  */
 export type NodeBoxResult = {
@@ -2976,6 +2991,8 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
     // 0.11 and 0.05: the stem of Saltasaurus and Neuquensaurus up from the first at 877,
     // the corner to the next node down from the second at 892, and the first two tips
     // left apart).
+    const steps = new Array<PieStep>();
+
     for (let index = 0; index < boxes.length; index++)
     {
         const upper = boxes[index];
@@ -2990,6 +3007,18 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
 
             const lower = boxes[touch.neighbor];
             const lines = new Array<BoxLink>();
+            const aside = (lower.box.x0 + lower.box.x1) / 2 - (upper.box.x0 + upper.box.x1) / 2;
+
+            // Two pies that overlap on a slant, one a quarter of a pie or more beside the
+            // other, are no pair on one upright but a step: the one further along is the
+            // child, and its stem leaves the other's upright at the child's own height
+            // (Poole 2022 fig. 9, a pair of tips made a third child of the node before).
+            if (!survey.small && Math.abs(aside) >= quarter)
+            {
+                steps.push(aside > 0 ? { parent: index, child: touch.neighbor } : { parent: touch.neighbor, child: index });
+
+                continue;
+            }
 
             for (const line of upper.links)
             {
@@ -3070,6 +3099,20 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
             }
 
             touch.at = shortest.at;
+        }
+    }
+
+    for (const step of steps)
+    {
+        for (const [own, other] of [[step.parent, step.child], [step.child, step.parent]])
+        {
+            for (let at = boxes[own].links.length - 1; at >= 0; at--)
+            {
+                if (boxes[own].links[at].neighbor === other)
+                {
+                    boxes[own].links.splice(at, 1);
+                }
+            }
         }
     }
 
@@ -3359,6 +3402,20 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
     }
 
     closeSpan();
+
+    // The steps between pies that overlap on a slant: down or up the parent's column to
+    // the child's height, and across to the child's column.
+    for (const step of steps)
+    {
+        const parent = boxes[step.parent].box;
+        const child = boxes[step.child].box;
+        const column = Math.round((parent.x0 + parent.x1 - 1) / 2);
+        const level = Math.round((child.y0 + child.y1 - 1) / 2);
+        const from = Math.round((parent.y0 + parent.y1 - 1) / 2);
+
+        drawUpright(column, Math.min(from, level), Math.max(from, level));
+        drawAcross(column, Math.round((child.x0 + child.x1 - 1) / 2), level);
+    }
 
     return { image: { width, height, data }, nodes, bars, pies, shortestUpright: pies > 0 ? shortestUpright : Infinity };
 }

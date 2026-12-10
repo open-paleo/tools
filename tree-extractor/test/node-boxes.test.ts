@@ -283,3 +283,38 @@ test("resolveNodeBoxes: small pies are found when the figure has none of the usu
     assert.ok(readLuminance(result.image, 407, 1207) > 250);
     assert.ok(readLuminance(result.image, 400, 1191) < 10);
 });
+
+test("resolveNodeBoxes: two pies that overlap on a slant are a step, each with its own upright", () =>
+{
+    const image = createImage(1200, 900);
+
+    // Five pies standing alone on a stem, as above.
+    fill(image, 40, 199, 900, 202, black);
+
+    for (let node = 0; node < 5; node++)
+    {
+        const x = 150 + 150 * node;
+
+        fill(image, x - 1, 100, x + 2, 300, black);
+        drawPie(image, x, 200, 30);
+    }
+
+    // A node at 700, 600 with a tip over it, and its other child at 724, 628 with two tips.
+    fill(image, 40, 599, 700, 602, black);
+    fill(image, 700, 579, 1000, 582, black);
+    fill(image, 724, 611, 1000, 614, black);
+    fill(image, 724, 647, 1000, 650, black);
+    drawPie(image, 700, 600, 30);
+    drawPie(image, 724, 628, 30);
+
+    const result = resolveNodeBoxes(image);
+
+    assert.equal(result.pies, 7);
+
+    // Down the first pie's column to the second's height, across, and the second's upright
+    // in its own column; nothing in a column between the two.
+    assert.ok(readLuminance(result.image, 700, 615) < 10);
+    assert.ok(readLuminance(result.image, 712, 624) < 10);
+    assert.ok(readLuminance(result.image, 722, 639) < 10);
+    assert.ok(readLuminance(result.image, 712, 639) > 250);
+});

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Two pie charts that overlap on a slant are read as two nodes, the second a child of
+  the first, and no longer as one node with the children of both.
 - The `reading-doubtful` warning no longer counts branch ends with no label against a
   reading when it weighs the rows of text left without a tip, as long as the paper's
   list is given and half the tips or more are named. Over the gold figures it marks 2
