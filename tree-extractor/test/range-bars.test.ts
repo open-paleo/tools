@@ -878,3 +878,63 @@ test("recoverMiddleTips: a middle name whose row took in the stub begins after i
     assert.equal(document.textLines[2].role, "tip");
     assert.equal(document.textLines[2].box.x0, 111);
 });
+
+/**
+ * Reads a figure with a node's line, one branch with its name, and a second name whose
+ * row took in a framed box with a symbol inside it, on a stub at the foot of the line.
+ *
+ * @param closed - Whether the box has its far wall.
+ * @returns The document after the step.
+ */
+function recoverTipOnFramedBox(closed: boolean): ExtractionDocument
+{
+    const image = createImage(600, 200, ground);
+
+    fill(image, 19, 40, 22, 106, black);
+    fill(image, 20, 59, 200, 62, black);
+    drawLettering(image, 206, 300, 60);
+
+    // The stub under the row's middle, the frame, and the symbol inside it.
+    fill(image, 22, 104, 28, 106, black);
+    fill(image, 28, 92, 62, 94, black);
+    fill(image, 28, 106, 62, 108, black);
+    fill(image, 28, 92, 30, 108, black);
+    fill(image, 40, 96, 48, 105, black);
+
+    if (closed)
+    {
+        fill(image, 60, 92, 62, 108, black);
+    }
+
+    drawLettering(image, 68, 160, 100);
+
+    const document = createDocument(
+        [createTip("t1", 200, 60, "l1")],
+        [
+            { id: "l1", box: { x0: 206, y0: 54, x1: 300, y1: 66 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 24, y0: 94, x1: 160, y1: 106 }, glyphCount: 14, role: "unassigned", ocr: null },
+        ],
+    );
+
+    recoverStubTips(document, image);
+
+    return document;
+}
+
+test("recoverStubTips: a name whose row took in a framed box with a symbol inside gets a tip at the box's end", () =>
+{
+    const document = recoverTipOnFramedBox(true);
+
+    assert.equal(document.tips.length, 2);
+    assert.equal(document.tips[1].parent, "n1");
+    assert.equal(document.tips[1].x, 62);
+    assert.equal(document.textLines[1].role, "tip");
+});
+
+test("recoverStubTips: a frame with no far wall before the letters is no mark", () =>
+{
+    const document = recoverTipOnFramedBox(false);
+
+    assert.equal(document.tips.length, 1);
+    assert.equal(document.textLines[1].role, "unassigned");
+});

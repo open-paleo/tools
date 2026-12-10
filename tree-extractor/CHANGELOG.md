@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A name beside a node's line gets its tip where the mark of its range is a framed box
+  with a pale fill and a symbol inside it, and the name's row took in the box.
 - The top and the bottom of a large open circle that marks a node are no longer traced
   as short branches, which took the name beside the circle.
 - A tip with a name of its own that ends over or under the line read as the time axis,

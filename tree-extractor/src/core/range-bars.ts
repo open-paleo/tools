@@ -305,7 +305,65 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
         // Read as it stands first. Failing that, stopped where the name's row begins: a
         // name set five pixels after its bar is closer than the gaps passed within a mark,
         // and the mark ran on into its letters (Gonzalez Riga 2018).
-        return whole >= 0 ? whole : measureMark(upright, y, rowStart);
+        const stopped = whole >= 0 ? whole : measureMark(upright, y, rowStart);
+
+        // Failing that too where the row took in the mark and begins at the upright: a
+        // framed box with a fill too pale to be ink and a symbol inside it, a third of a
+        // glyph before its name (Hendrickx 2024, the one tip of its node whose branch is
+        // a stub at the upright's end).
+        return stopped >= 0 || rowStart > upright + 1.5 * glyph ? stopped : findFrameEnd(upright, y);
+    }
+
+    // Where the framed box that leaves an upright at a height ends, or -1: a wall most of
+    // a glyph tall within a glyph and a half, a second as tall eight tenths of a glyph to
+    // six glyphs on, a line over and one under all the way between them, and a quarter of
+    // a glyph of ground after the second. Most of what lies between is lower than the walls.
+    function findFrameEnd(upright: number, y: number): number
+    {
+        let first = upright + thickness + 1;
+
+        while (first <= upright + 1.5 * glyph && measureColumn(first, y) < 0.8 * glyph)
+        {
+            first++;
+        }
+
+        const tall = measureColumn(first, y);
+        let last = -1;
+        let blank = 0;
+        let full = 0;
+
+        for (let x = first; x < width && x <= first + 6 * glyph && 4 * blank < glyph; x++)
+        {
+            const column = measureColumn(x, y);
+
+            blank = column === 0 && !hasEdge(x, y, -1) && !hasEdge(x, y, 1) ? blank + 1 : 0;
+            last = Math.abs(column - tall) <= 2 ? x : last;
+            full += Math.abs(column - tall) <= 2 ? 1 : 0;
+
+            // Between the walls the frame's two lines run on.
+            if (blank === 0 && column < tall - 2 && (!hasEdge(x, y, -1) || !hasEdge(x, y, 1)) && !isInkNear(x, y))
+            {
+                return -1;
+            }
+        }
+
+        // A frame, and no band of color: as tall as its walls at under half of its columns
+        // (Poole 2022, a clade's name after a band of blue beside a node's line).
+        if (first > upright + 1.5 * glyph || last - first < 0.8 * glyph || 4 * blank < glyph || 2 * full > last - first)
+        {
+            return -1;
+        }
+
+        // The ground begins at the second wall.
+        for (let x = last + 1; x <= last + glyph / 4; x++)
+        {
+            if (measureColumn(x, y) > 0)
+            {
+                return -1;
+            }
+        }
+
+        return last + 1;
     }
 
     // The same, with the mark stopped at a column: the width of the image for none.
