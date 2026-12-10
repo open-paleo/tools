@@ -773,9 +773,10 @@ test("recoverDiscTips: a disc between two names stands for their node where its 
  * stem's height, and runs the step for the middle tip.
  *
  * @param stub - Whether the stem runs on past the node's line toward the third name.
+ * @param start - Where the third name's row begins; the two others begin at 112.
  * @returns The document after the step.
  */
-function recoverMiddleTipOfThree(stub: boolean): ExtractionDocument
+function recoverMiddleTipOfThree(stub: boolean, start = 112): ExtractionDocument
 {
     const image = createImage(600, 200, ground);
 
@@ -794,7 +795,7 @@ function recoverMiddleTipOfThree(stub: boolean): ExtractionDocument
         [
             { id: "l1", box: { x0: 112, y0: 54, x1: 240, y1: 66 }, glyphCount: 12, role: "tip", ocr: null },
             { id: "l2", box: { x0: 112, y0: 114, x1: 240, y1: 126 }, glyphCount: 12, role: "tip", ocr: null },
-            { id: "l3", box: { x0: 112, y0: 84, x1: 240, y1: 96 }, glyphCount: 12, role: "unassigned", ocr: null },
+            { id: "l3", box: { x0: start, y0: 84, x1: 240, y1: 96 }, glyphCount: 12, role: "unassigned", ocr: null },
         ],
     );
 
@@ -866,4 +867,14 @@ test("joinLooseSisterTips: a named tip on nothing with no line between it and th
 
     assert.equal(joinLooseSisterTips(document).length, 0);
     assert.equal(document.tips[1].parent, null);
+});
+
+test("recoverMiddleTips: a middle name whose row took in the stub begins after it once its tip is made", () =>
+{
+    const document = recoverMiddleTipOfThree(true, 96);
+
+    assert.equal(document.tips.length, 3);
+    assert.deepEqual(document.nodes[1].children, ["t1", document.tips[2].id, "t2"]);
+    assert.equal(document.textLines[2].role, "tip");
+    assert.equal(document.textLines[2].box.x0, 111);
 });

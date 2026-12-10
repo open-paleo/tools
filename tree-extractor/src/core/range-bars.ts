@@ -1274,7 +1274,9 @@ export function recoverMiddleTips(document: ExtractionDocument, image: RgbaImage
         return x >= 0 && y >= 0 && x < width && y < height ? 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] : 255;
     }
 
-    // The row of a tip of a node that begins where a row does, or null.
+    // The row of a tip of a node that begins where a row does, or null. A row that took in
+    // the disc on the node and the stub after it begins at the node's line or before it
+    // and runs well past where the tip's row begins (Sen 2025, the middle of three).
     function findRowOfChild(node: TreeNode, tip: Tip, row: TextLine): TextLine | null
     {
         if (tip.parent !== node.id)
@@ -1284,7 +1286,10 @@ export function recoverMiddleTips(document: ExtractionDocument, image: RgbaImage
 
         for (const line of document.textLines)
         {
-            if (line.id === tip.textLine && Math.abs(line.box.x0 - row.box.x0) <= glyph / 2)
+            const together = Math.abs(line.box.x0 - row.box.x0) <= glyph / 2;
+            const through = row.box.x0 <= node.x + glyph && row.box.x0 < line.box.x0 && row.box.x1 >= line.box.x0 + 4 * glyph;
+
+            if (line.id === tip.textLine && (together || through))
             {
                 return line;
             }
@@ -1307,7 +1312,7 @@ export function recoverMiddleTips(document: ExtractionDocument, image: RgbaImage
             const level = node.attachY === null ? -1 : Math.round(node.attachY);
             const lead = row.box.x0 - node.x;
 
-            if (row.role !== "unassigned" || level < 0 || Math.abs(level - middle) > glyph / 3 || lead < 0.3 * glyph || lead > 2.5 * glyph)
+            if (row.role !== "unassigned" || level < 0 || Math.abs(level - middle) > glyph / 3 || lead < -glyph || lead > 2.5 * glyph)
             {
                 continue;
             }
@@ -1316,11 +1321,14 @@ export function recoverMiddleTips(document: ExtractionDocument, image: RgbaImage
             let upper: Tip | null = null;
             let lower: Tip | null = null;
             let taken = false;
+            let names = row.box.x0;
 
             for (const tip of document.tips)
             {
                 const own = findRowOfChild(node, tip, row);
                 const offset = own === null ? 0 : (own.box.y0 + own.box.y1) / 2 - middle;
+
+                names = own === null ? names : Math.max(names, own.box.x0);
 
                 taken = taken || (tip.parent === node.id && Math.abs(tip.y - level) <= glyph / 2);
                 upper = own !== null && offset < -0.8 * glyph && offset >= -2.5 * glyph ? tip : upper;
@@ -1341,7 +1349,7 @@ export function recoverMiddleTips(document: ExtractionDocument, image: RgbaImage
             const stem = measureLuminance(Math.round(node.x) - thickness - 2, level);
             let end = Math.round(node.x) + thickness + 1;
 
-            while (stem < 200 && end < row.box.x0 && Math.min(measureLuminance(end, level), measureLuminance(end, level - 1), measureLuminance(end, level + 1)) <= stem + 40)
+            while (stem < 200 && end < names && Math.min(measureLuminance(end, level), measureLuminance(end, level - 1), measureLuminance(end, level + 1)) <= stem + 40)
             {
                 end++;
             }
@@ -1353,6 +1361,8 @@ export function recoverMiddleTips(document: ExtractionDocument, image: RgbaImage
 
             const tip: Tip = { id: createId(document, "t"), x: end, y: level, parent: node.id, textLine: row.id, label: null, match: null, source: "traced", age: null };
 
+            // The row begins after the stub, as its neighbors' do.
+            row.box.x0 = Math.max(row.box.x0, Math.min(end + 1, row.box.x1 - 1));
             node.children.splice(node.children.indexOf(lower.id), 0, tip.id);
             document.tips.push(tip);
             row.role = "tip";
