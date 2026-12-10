@@ -18,7 +18,7 @@ import type { ChartStripFind } from "./markers.ts";
 import { bridgeUnderLettering, bridgeUnderShapes, createColoredMask, findBranchMarks, findMarkChains, extendTipsThroughMarkers, keepColoredLines, findFatShapes, findOffColorLines, findNodeDiscs, joinThroughNumbers, keepSmallShapes, measureInkShare, paintCrosses, removeChartLines, removeChartStrips, removeFrameSegments, splitColoredInk } from "./markers.ts";
 import { applyHysteresis, closeMask, invertMask, compareNumbers, convertToGray, createDarkMask, createDirectionalRunMask, createLongRunMask, dilate, erode, estimateBackground, estimateLineThickness, keepComponentsTouching, paintMask, rotateRgbaQuarter, subtractMask, unionMask, measureThinInkLuminance, computeMedian, createMaskFromComponents, findConnectedComponents, reduceRgba, enlargeRgba, keepComponentsWithin, transposeMask } from "./raster.ts";
 import { detectTextLines } from "./text-lines.ts";
-import { dropCrossedRules, drawHollowBars, mergeHollowBars, dropCrossingStrokes, dropInsets, partAtCrossings, squareRoundedCorners, extractSegments, findMarkerStubs, findShortConnectors, splitJoggedVerticals, trimBranchesAtCorners, findBarBranches, drawRingNodes } from "./segments.ts";
+import { dropCrossedRules, drawHollowBars, mergeHollowBars, dropCrossingStrokes, dropInsets, partAtCrossings, squareRoundedCorners, extractSegments, findMarkerStubs, findShortConnectors, splitJoggedVerticals, trimBranchesAtCorners, findBarBranches, drawRingNodes, dropRimSegments } from "./segments.ts";
 import { traceRectangularTree } from "./tracer.ts";
 import { assignLabels, joinNamesUnderAges, pairCenteredNames, pairShortNames, readLabels, isCladeName, isHigherTaxonName, restoreCladeNames } from "./labels.ts";
 import { getTipDisplayName } from "./newick.ts";
@@ -3466,6 +3466,14 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
         if (rings > 0)
         {
             frameIssues.push({ severity: "info", code: "ring-nodes-read", message: `${rings} open ring(s) that a stem ends on, with a branch over and one under, were read as nodes`, subject: null });
+        }
+
+        // The top and the bottom of a large open circle, traced as short branches.
+        const rims = dropRimSegments(horizontals, textInk, glyphHeight, thickness);
+
+        if (rims > 0)
+        {
+            frameIssues.push({ severity: "info", code: "rim-segments-dropped", message: `${rims} short horizontal(s) on the rim of a large open circle were dropped`, subject: null });
         }
 
         partAtCrossings(horizontals, verticals, lineInk, tolerance);

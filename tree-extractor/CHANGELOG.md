@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The top and the bottom of a large open circle that marks a node are no longer traced
+  as short branches, which took the name beside the circle.
 - A tip with a name of its own that ends over or under the line read as the time axis,
   clear of it, is no longer dropped as a tip on the axis.
 - A node drawn as an open ring is read where its stem is an upright that ends against

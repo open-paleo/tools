@@ -2838,6 +2838,110 @@ export function squareRoundedCorners(verticals: Array<Segment>, horizontals: Arr
 }
 
 /**
+ * Drops the short horizontals that are stretches of a large open circle's rim. A node may
+ * be marked with a circle taller than the type, and the flat stretches at its top and its
+ * bottom are long enough to be traced as branches: each ends as a tip beside the circle,
+ * and a name on that level is given to it (Hendrickx 2024, the circle of a family beside
+ * the bar of its first genus).
+ *
+ * A horizontal no longer than the hollow is across is dropped where the hollow under it,
+ * or over it, is 0.8 to 3 glyphs deep and round: as far left and right from its middle as
+ * up and down, and nearer on each slant, as a circle is and a box is not.
+ *
+ * @param horizontals - Horizontal segments; changed in place.
+ * @param ink - All dark ink.
+ * @param glyph - Glyph height in pixels.
+ * @param thickness - Line thickness in pixels.
+ * @returns How many were dropped.
+ */
+export function dropRimSegments(horizontals: Array<Segment>, ink: Mask, glyph: number, thickness: number): number
+{
+    const { width, height, data } = ink;
+    let dropped = 0;
+
+    function isInk(x: number, y: number): boolean
+    {
+        return x >= 0 && y >= 0 && x < width && y < height && data[y * width + x] === 1;
+    }
+
+    // How far the hollow runs from a point one way, to the ink that ends it; -1 with none
+    // within three glyphs.
+    function measureHollow(x: number, y: number, stepX: number, stepY: number): number
+    {
+        for (let step = 0; step <= 3 * glyph; step++)
+        {
+            if (isInk(x + step * stepX, y + step * stepY))
+            {
+                return step;
+            }
+        }
+
+        return -1;
+    }
+
+    // Whether the hollow on one side of a segment is a circle's.
+    function isRim(segment: Segment, way: number): boolean
+    {
+        const x = Math.round((segment.box.x0 + segment.box.x1) / 2);
+        let y = way > 0 ? segment.box.y0 : segment.box.y1 - 1;
+        let through = 0;
+
+        // To the rim's ink within the box, which holds the arc's rise too, and through it.
+        while (y >= segment.box.y0 && y < segment.box.y1 && !isInk(x, y))
+        {
+            y += way;
+        }
+
+        while (through <= thickness + 4 && isInk(x, y))
+        {
+            y += way;
+            through++;
+        }
+
+        const deep = measureHollow(x, y, 0, way);
+
+        if (through === 0 || through > thickness + 4 || deep < 0.8 * glyph || deep > 3 * glyph || segment.box.x1 - segment.box.x0 > deep)
+        {
+            return false;
+        }
+
+        const radius = deep / 2;
+        const middle = y + way * Math.floor(radius);
+        const slack = Math.max(2, radius / 5);
+
+        if (Math.abs(measureHollow(x, middle, -1, 0) - radius) > slack || Math.abs(measureHollow(x, middle, 1, 0) - radius) > slack)
+        {
+            return false;
+        }
+
+        for (const [stepX, stepY] of [[1, 1], [1, -1], [-1, 1], [-1, -1]])
+        {
+            const slant = measureHollow(x, middle, stepX, stepY);
+
+            if (slant < 0.55 * radius || slant > 0.85 * radius + 1)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    for (let index = horizontals.length - 1; index >= 0; index--)
+    {
+        const segment = horizontals[index];
+
+        if (segment.box.x1 - segment.box.x0 <= 3 * glyph && (isRim(segment, 1) || isRim(segment, -1)))
+        {
+            horizontals.splice(index, 1);
+            dropped++;
+        }
+    }
+
+    return dropped;
+}
+
+/**
  * Draws the line of a node that is an open ring. A clade's node may be marked with a small
  * ring that the stem ends on, and each child leaves the ring's top or bottom through a few
  * pixels of upright before it turns toward its tip. No upright there is long enough to be

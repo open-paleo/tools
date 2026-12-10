@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Mask, Segment } from "../src/core/types.ts";
-import { drawRingNodes } from "../src/core/segments.ts";
+import { drawRingNodes, dropRimSegments } from "../src/core/segments.ts";
 
 /**
  * Sets a rectangle of a mask.
@@ -155,4 +155,45 @@ test("an upright that ends with no ring beside it is left alone", () =>
     assert.equal(drawRingNodes(verticals, horizontals, ink, 16, 3), 0);
     assert.equal(verticals.length, 1);
     assert.equal(horizontals.length, 1);
+});
+
+test("dropRimSegments: the top and the bottom of a large open circle are no branches", () =>
+{
+    const ink: Mask = { width: 500, height: 200, data: new Uint8Array(500 * 200) };
+
+    drawRing(ink, 200, 100, 28);
+    fill(ink, 40, 150, 400, 153);
+
+    const horizontals: Array<Segment> = [
+        { id: "h1", orientation: "horizontal", box: { x0: 180, y0: 71, x1: 221, y1: 78 } },
+        { id: "h2", orientation: "horizontal", box: { x0: 180, y0: 123, x1: 221, y1: 130 } },
+        { id: "h3", orientation: "horizontal", box: { x0: 40, y0: 150, x1: 400, y1: 153 } },
+    ];
+
+    assert.equal(dropRimSegments(horizontals, ink, 34, 3), 2);
+    assert.equal(horizontals.length, 1);
+    assert.equal(horizontals[0].id, "h3");
+});
+
+test("dropRimSegments: the top of a box, and a short branch over a line, are kept", () =>
+{
+    const ink: Mask = { width: 500, height: 200, data: new Uint8Array(500 * 200) };
+
+    // A hollow box 56 across.
+    fill(ink, 172, 72, 231, 75);
+    fill(ink, 172, 128, 231, 131);
+    fill(ink, 172, 72, 175, 131);
+    fill(ink, 228, 72, 231, 131);
+
+    // A short branch with a long one 40 under it.
+    fill(ink, 300, 60, 340, 63);
+    fill(ink, 260, 100, 480, 103);
+
+    const horizontals: Array<Segment> = [
+        { id: "h1", orientation: "horizontal", box: { x0: 180, y0: 72, x1: 221, y1: 75 } },
+        { id: "h2", orientation: "horizontal", box: { x0: 300, y0: 60, x1: 340, y1: 63 } },
+    ];
+
+    assert.equal(dropRimSegments(horizontals, ink, 34, 3), 0);
+    assert.equal(horizontals.length, 2);
 });
