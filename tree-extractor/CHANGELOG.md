@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.26.0 (2026-12-10)
+
 - Three more tips with no name are dropped at framed range boxes and drawings: the
   unnamed tip at a box's far wall where the name's tip was made inside the box, the
   second line of a two-line name read again by itself, and a small map or silhouette on

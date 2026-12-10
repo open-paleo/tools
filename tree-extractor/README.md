@@ -44,9 +44,9 @@ diagrams drawn on a slant with no rectangular branches, a cladogram drawn as a V
 root, and a tree whose names stand beside pictures and not at its branch ends. Eight more
 were picked for a feature, four for marks for character changes drawn on the branches and
 four for pie charts set on the nodes, and count in no estimate. Over all 303 figures with
-gold trees the pipeline now names 9,724 of 9,960 tips, and 141 figures come out identical.
-Six of the cases are read with a person's help, as the tool is meant to be used on such
-figures: two with areas beside the tree left out, three with their colored ground lifted,
+gold trees the pipeline now names 9,770 of 9,960 tips, and 150 figures come out identical.
+Eight of the cases are read with a person's help, as the tool is meant to be used on such
+figures: three with areas beside the tree left out, four with their colored ground lifted,
 and one, a tree drawn in two columns, with its two trees joined at the tip that stands for
 the second (`join_at` in the case).
 
@@ -94,7 +94,7 @@ named, how many of the tips found are joined to it, and how many rows that look 
 were left over. A reading that fails one of these begins its quality checks with the warning
 `reading-doubtful` and the reason; the viewer shows it above the results. Over the gold
 figures the warning marks 6 of the 7 readings that named under 70 percent of their tips and
-4 of the 279 that named 90 percent or more.
+6 of the 282 that named 90 percent or more.
 
 ## OCR accuracy
 
@@ -112,8 +112,8 @@ Over the 303 figures with gold trees:
 
 | | Tips named as in the gold tree |
 |---|---|
-| With the paper's name list | 9,724 of 9,960 (97.6%) |
-| With no list | 8,791 of 9,960 (88.3%) |
+| With the paper's name list | 9,770 of 9,960 (98.1%) |
+| With no list | 8,826 of 9,960 (88.6%) |
 
 The tree is the same in both runs. Nearly all of the difference is in making a name of what
 was read.
