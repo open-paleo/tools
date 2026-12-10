@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The `reading-doubtful` warning no longer counts branch ends with no label against a
+  reading when it weighs the rows of text left without a tip, as long as the paper's
+  list is given and half the tips or more are named. Over the gold figures it marks 2
+  of the 282 readings that named 90 percent or more of their tips, down from 6.
 ## 0.26.0 (2026-12-10)
 
 - Three more tips with no name are dropped at framed range boxes and drawings: the

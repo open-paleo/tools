@@ -117,8 +117,11 @@ export function assessReading(document: ExtractionDocument, listed: boolean, rea
     }
 
     // Rows of other text stand in any figure; they count against a reading only where its
-    // tips are not all named already.
-    if (read && unused > unusedShare * (unused + inTree) && sound < 0.95 * inTree)
+    // tips are not all named already. As above, ends with no label at all are not held
+    // against a reading whose labelled tips match: with fewer such ends kept in the tree,
+    // the rows became a larger share beside the tips and sound readings were warned (Carr
+    // 2010, Zanno 2009).
+    if (read && unused > unusedShare * (unused + inTree) && sound < 0.95 * judged)
     {
         reasons.push(`${unused} row(s) of text that look like labels belong to no tip`);
     }
