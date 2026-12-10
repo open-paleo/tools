@@ -107,6 +107,22 @@ test("an axis is found from the ticks hanging below its line", () =>
     assert.equal(fromTicks.ticks.length, 8);
 });
 
+test("a bar as thick as the type, with lines crossing it, is no axis", () =>
+{
+    const { document, ink } = createAxisScene();
+
+    // The line becomes a bar ten pixels thick; the marks under it stay.
+    for (let y = 172; y < 182; y++)
+    {
+        ink.data.fill(1, y * ink.width + 40, y * ink.width + 400);
+    }
+
+    document.horizontals[0].box = { x0: 40, y0: 172, x1: 400, y1: 182 };
+    document.verticals = [];
+
+    assert.equal(findAxis(document, ink, 10, 2), null);
+});
+
 test("ages follow the calibration and branch lengths reach the Newick", () =>
 {
     const calibration = { originX: 2700, pixelsPerUnit: -20, points: 4, residual: 0 };

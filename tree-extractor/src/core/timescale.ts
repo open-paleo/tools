@@ -317,7 +317,10 @@ export function rankAxisCandidates(document: ExtractionDocument, textInk: Mask, 
         const candidate = refineLineRows(textInk, rough, clearance);
         const rowKey = Math.round(candidate.y / Math.max(3, clearance));
 
-        if (seenRows.has(rowKey))
+        // An axis is a line: ink three quarters of a glyph thick or more is the bar of a
+        // tip's range, and what crosses it are the dividers of a stage chart (Novas 2012,
+        // the long bar of the last tip, near the edge).
+        if (seenRows.has(rowKey) || candidate.lineBottom - candidate.lineTop - 2 >= 0.75 * glyphHeight)
         {
             continue;
         }

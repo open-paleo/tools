@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The long, thick bar of a tip's range near the figure's edge is no longer taken for
+  the time axis, and the tips beside it are no longer dropped as tips on the axis.
 - The two lines of a framed range box no longer end in two tips: where a named tip and a
   tip read as nothing end together with the box's far wall between them, the second is
   dropped.
