@@ -1602,6 +1602,20 @@ export function joinFrameEdgeTips(document: ExtractionDocument, image: RgbaImage
         return 0;
     }
 
+    // Where the row of a tip begins; the image's width with no row.
+    function findRowStart(tip: Tip): number
+    {
+        for (const row of document.textLines)
+        {
+            if (row.id === tip.textLine)
+            {
+                return row.box.x0;
+            }
+        }
+
+        return width;
+    }
+
     // Whether two tips are children of one node, next to each other.
     function areNeighbors(first: Tip, second: Tip): boolean
     {
@@ -1631,10 +1645,20 @@ export function joinFrameEdgeTips(document: ExtractionDocument, image: RgbaImage
         for (const other of document.tips)
         {
             const apart = Math.abs(kept.y - other.y);
-            const named = other.match?.accepted === true || (other.label !== null && other.label !== "" && countGlyphs(other) >= 4);
+            // A line of the kept tip's own name is no name of its own: a name of two
+            // lines beside a box, one line at each of the box's lines, where the second
+            // is nearest in the list to the name the first was accepted as (Hendrickx
+            // 2024).
+            const repeated = kept.match?.accepted === true && other.match !== null && other.match !== undefined && other.match.name === kept.match.name;
+            const named = other.match?.accepted === true || (other.label !== null && other.label !== "" && countGlyphs(other) >= 4 && !repeated);
 
-            // One line may have been cut a little short of the wall by the name's row.
-            if (other === kept || named || dropped.has(other) || Math.abs(kept.x - other.x) > glyph / 2 || apart < 0.4 * glyph || apart > 1.5 * glyph)
+            // One line may have been cut a little short of the wall by the name's row. Or
+            // the name's row took in the box, and its tip was made at a line inside the
+            // box, the side of the symbol there: the two are then neighbors on that line,
+            // and the unnamed one ends at the wall, inside the row.
+            const inside = areNeighbors(kept, other) && other.x > kept.x && findRowStart(kept) <= other.x && other.x - kept.x <= 6 * glyph;
+
+            if (other === kept || named || dropped.has(other) || (Math.abs(kept.x - other.x) > glyph / 2 && !inside) || apart < 0.4 * glyph || apart > 1.5 * glyph)
             {
                 continue;
             }

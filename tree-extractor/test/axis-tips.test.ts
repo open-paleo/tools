@@ -1,10 +1,10 @@
-// Tests for the step that drops tips lying on the time axis.
+// Tests for the steps that drop tips lying on the time axis and tips that are debris.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { ExtractionDocument, TextLine, Tip, TreeNode } from "../src/core/types.ts";
-import { dropAxisTips } from "../src/core/pipeline.ts";
+import { dropAxisTips, removeNumericDebrisTips } from "../src/core/pipeline.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
 
 /**
@@ -80,4 +80,45 @@ test("dropAxisTips: a tip with a row of its own that ends clear of the line is k
     assert.equal(issues.length, 1);
     assert.equal(document.tips.length, 2);
     assert.equal(document.tips[1].id, "t2");
+});
+
+/**
+ * Reads a document with two named tips and a third on a short stub whose row begins
+ * before the node's line or after it.
+ *
+ * @param rowStart - Where the third tip's row begins; the node's line stands at 20.
+ * @returns The document after the step.
+ */
+function removeDebrisBesideLine(rowStart: number): ExtractionDocument
+{
+    const rows: Array<TextLine> = [
+        { id: "l1", box: { x0: 306, y0: 54, x1: 400, y1: 66 }, glyphCount: 12, role: "tip", ocr: { text: "Aaaaaaaa", confidence: 90 } },
+        { id: "l2", box: { x0: 306, y0: 134, x1: 400, y1: 146 }, glyphCount: 12, role: "tip", ocr: { text: "Bbbbbbbb", confidence: 90 } },
+        { id: "l3", box: { x0: rowStart, y0: 94, x1: rowStart + 60, y1: 106 }, glyphCount: 6, role: "tip", ocr: { text: "RY ati", confidence: 27 } },
+    ];
+    const document = createDocument([createTip("t1", 300, 60, "l1"), createTip("t2", 300, 140, "l2"), createTip("t3", 28, 100, "l3")], rows);
+
+    document.profile.timeScaled.axis = null;
+    document.tips[0].label = "Aaaaaaaa";
+    document.tips[1].label = "Bbbbbbbb";
+    document.tips[2].label = "RY ati";
+    document.tips[2].match = { name: "Aaaaaaaa", similarity: 0.25, margin: 0.05, accepted: false, source: "list" };
+    removeNumericDebrisTips(document, 36, 36);
+
+    return document;
+}
+
+test("removeNumericDebrisTips: a row across its tip's own node line, read with little confidence, is a drawing", () =>
+{
+    const document = removeDebrisBesideLine(14);
+
+    assert.equal(document.tips.length, 2);
+    assert.equal(document.textLines[2].role, "unassigned");
+});
+
+test("removeNumericDebrisTips: a row that begins after the node's line keeps its tip", () =>
+{
+    const document = removeDebrisBesideLine(34);
+
+    assert.equal(document.tips.length, 3);
 });

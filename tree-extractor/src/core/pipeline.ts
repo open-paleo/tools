@@ -1416,12 +1416,13 @@ function removeDebrisTips(document: ExtractionDocument, maxLength: number, minPi
 /**
  * Drops short tips whose label is not a name: a bare number (a fragment of a branch cut by a
  * support value, which then claimed the value as its label) or a scrap of two or three
- * characters that matched nothing. The line goes back to the pool.
+ * characters that matched nothing, or a drawing on the node's line read as a row. The line
+ * goes back to the pool.
  *
  * @param document - Document updated in place.
  * @param maxLength - Longest branch such a tip can have.
  */
-function removeNumericDebrisTips(document: ExtractionDocument, maxLength: number, maxScrapLength = maxLength): void
+export function removeNumericDebrisTips(document: ExtractionDocument, maxLength: number, maxScrapLength = maxLength): void
 {
     for (const tip of document.tips)
     {
@@ -1443,15 +1444,6 @@ function removeNumericDebrisTips(document: ExtractionDocument, maxLength: number
         // specimens are catalog numbers (Penkalski 2018, "813" on a branch two letters long).
         const listed = tip.match !== null && tip.match.accepted && tip.match.source === "list";
         const numeric = !listed && tip.label !== null && /^[0-9./]+$/.test(tip.label);
-        const scrap = strokes || (tip.label !== null && tip.label.length <= 3 && (tip.match === null || !tip.match.accepted));
-
-        if (!numeric && !scrap)
-        {
-            continue;
-        }
-
-        const limit = numeric ? maxLength : maxScrapLength;
-
         let parentX: number | null = null;
 
         for (const node of document.nodes)
@@ -1461,6 +1453,25 @@ function removeNumericDebrisTips(document: ExtractionDocument, maxLength: number
                 parentX = node.x;
             }
         }
+
+        // A row that begins before the line of its tip's own node, read with little
+        // confidence as no name of the list, is a drawing on that line: a small map or a
+        // silhouette set on a node (Hendrickx 2024, a map beside a clade's name).
+        let blot = false;
+
+        for (const line of document.textLines)
+        {
+            blot = blot || (line.id === tip.textLine && parentX !== null && line.box.x0 < parentX - 2 && line.box.x1 > parentX + 2 && line.ocr !== null && line.ocr.confidence < 50 && tip.match !== null && !tip.match.accepted);
+        }
+
+        const scrap = strokes || blot || (tip.label !== null && tip.label.length <= 3 && (tip.match === null || !tip.match.accepted));
+
+        if (!numeric && !scrap)
+        {
+            continue;
+        }
+
+        const limit = numeric ? maxLength : maxScrapLength;
 
         if (parentX !== null && tip.x - parentX < limit)
         {

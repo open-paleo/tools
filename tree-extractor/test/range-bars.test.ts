@@ -992,3 +992,52 @@ test("joinFrameEdgeTips: two tips with nothing between their ends stay two", () 
 
     assert.equal(document.tips.length, 3);
 });
+
+test("joinFrameEdgeTips: a named tip made inside the box and the unnamed one at the box's wall are one tip", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    // The box from 100 to 200, a line inside it at 140 where the name's tip was made.
+    fill(image, 100, 99, 200, 101, black);
+    fill(image, 100, 113, 200, 115, black);
+    fill(image, 198, 99, 200, 115, black);
+
+    const document = createDocument(
+        [createTip("t0", 300, 60, null), createTip("t1", 200, 100, null), createTip("t2", 140, 114, "l1")],
+        [{ id: "l1", box: { x0: 142, y0: 101, x1: 320, y1: 113 }, glyphCount: 12, role: "tip", ocr: null }],
+    );
+
+    document.tips[2].label = "Aaaaaaaa";
+    joinFrameEdgeTips(document, image);
+
+    assert.equal(document.tips.length, 2);
+    assert.equal(document.tips[1].id, "t2");
+    assert.equal(document.tips[1].x, 200);
+});
+
+test("joinFrameEdgeTips: a second line of the kept tip's name, read by itself, goes with the box's second line", () =>
+{
+    const image = createImage(600, 200, ground);
+
+    fill(image, 20, 99, 200, 101, black);
+    fill(image, 20, 113, 200, 115, black);
+    fill(image, 198, 99, 200, 115, black);
+
+    const document = createDocument(
+        [createTip("t0", 300, 60, null), createTip("t1", 200, 100, "l1"), createTip("t2", 200, 114, "l2")],
+        [
+            { id: "l1", box: { x0: 206, y0: 88, x1: 300, y1: 100 }, glyphCount: 9, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 206, y0: 108, x1: 300, y1: 120 }, glyphCount: 10, role: "tip", ocr: null },
+        ],
+    );
+
+    document.tips[1].label = "Aaaa bbbbbb";
+    document.tips[1].match = { name: "Aaaa bbbbbb", similarity: 1, margin: 0.5, accepted: true, source: "list" };
+    document.tips[2].label = "bbbbbb";
+    document.tips[2].match = { name: "Aaaa bbbbbb", similarity: 0.5, margin: 0.1, accepted: false, source: "list" };
+    joinFrameEdgeTips(document, image);
+
+    assert.equal(document.tips.length, 2);
+    assert.equal(document.tips[1].id, "t1");
+    assert.equal(document.textLines[1].role, "unassigned");
+});

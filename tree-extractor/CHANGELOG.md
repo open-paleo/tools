@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Three more tips with no name are dropped at framed range boxes and drawings: the
+  unnamed tip at a box's far wall where the name's tip was made inside the box, the
+  second line of a two-line name read again by itself, and a small map or silhouette on
+  a node's line read as a row.
 - The long, thick bar of a tip's range near the figure's edge is no longer taken for
   the time axis, and the tips beside it are no longer dropped as tips on the axis.
 - The two lines of a framed range box no longer end in two tips: where a named tip and a
