@@ -5,7 +5,7 @@ import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../
 import { createEmptyProfile } from "../src/core/profile.ts";
 import type { Mask } from "../src/core/types.ts";
 import { joinNamesUnderAges, pairShortNames } from "../src/core/labels.ts";
-import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinLooseSisterTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
+import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinFrameEdgeTips, joinLooseSisterTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
 const slate = [76, 92, 118];
@@ -937,4 +937,58 @@ test("recoverStubTips: a frame with no far wall before the letters is no mark", 
 
     assert.equal(document.tips.length, 1);
     assert.equal(document.textLines[1].role, "unassigned");
+});
+
+/**
+ * Reads a figure with one named tip and, under it, the two lines of a range box that end
+ * in two tips, the upper with the name.
+ *
+ * @param walled - Whether the box has its far wall, from one line's end to the other's.
+ * @returns The document after the step.
+ */
+function joinTipsOfFramedBox(walled: boolean): ExtractionDocument
+{
+    const image = createImage(600, 200, ground);
+
+    fill(image, 19, 40, 22, 160, black);
+    fill(image, 20, 59, 200, 62, black);
+    fill(image, 20, 99, 200, 101, black);
+    fill(image, 20, 113, 200, 115, black);
+
+    if (walled)
+    {
+        fill(image, 198, 99, 200, 115, black);
+    }
+
+    const document = createDocument(
+        [createTip("t1", 200, 60, "l1"), createTip("t2", 200, 100, "l2"), createTip("t3", 196, 114, null)],
+        [
+            { id: "l1", box: { x0: 206, y0: 54, x1: 300, y1: 66 }, glyphCount: 12, role: "tip", ocr: null },
+            { id: "l2", box: { x0: 206, y0: 101, x1: 300, y1: 113 }, glyphCount: 12, role: "tip", ocr: null },
+        ],
+    );
+
+    document.tips[0].label = "Aaaaaaaa";
+    document.tips[1].label = "Bbbbbbbb";
+    joinFrameEdgeTips(document, image);
+
+    return document;
+}
+
+test("joinFrameEdgeTips: the two lines of a framed box, closed by its far wall, end in one tip", () =>
+{
+    const document = joinTipsOfFramedBox(true);
+
+    assert.equal(document.tips.length, 2);
+    assert.equal(document.tips[1].id, "t2");
+    assert.equal(document.tips[1].y, 107);
+    assert.equal(document.tips[1].x, 200);
+    assert.deepEqual(document.nodes[0].children, ["t1", "t2"]);
+});
+
+test("joinFrameEdgeTips: two tips with nothing between their ends stay two", () =>
+{
+    const document = joinTipsOfFramedBox(false);
+
+    assert.equal(document.tips.length, 3);
 });

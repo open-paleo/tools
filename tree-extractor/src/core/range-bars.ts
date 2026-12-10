@@ -4,7 +4,7 @@
  */
 
 import type { BranchRecord, ExtractionDocument, Mask, QcIssue, RgbaImage, Segment, TextLine, Tip, TreeNode } from "./types.ts";
-import { createId } from "./edit.ts";
+import { createId, deleteTip } from "./edit.ts";
 
 /**
  * Least difference in color, summed over the channels, between a bar and the ground above
@@ -1533,6 +1533,130 @@ export function joinLooseSisterTips(document: ExtractionDocument): Array<QcIssue
     }
 
     return made === 0 ? [] : [{ severity: "info", code: "loose-sister-tips-joined", message: `${made} named tip(s) that hung on nothing were joined to the tip of the next row, on the broken line of their node`, subject: null }];
+}
+
+/**
+ * Makes one tip of the two that the upper and the lower line of a framed range box end
+ * in. A range drawn as a box with a fill and a symbol inside it is no hollow bar to the
+ * segment pass, and its two long lines are traced as two branches from the box's near
+ * wall or from the node's line it hangs on: one tip takes the name and the other has none
+ * (Hendrickx 2024, five tips each read as two).
+ *
+ * Two tips end within half a glyph of one column, 0.4 to 1.5 glyphs apart, and dark ink
+ * runs from one's end to the other's: the box's far wall. Sister tips end at their names
+ * with nothing between their ends. One of the two was read as a name of four glyphs or
+ * more and the other as nothing, or as a scrap under four glyphs: the step runs once the
+ * labels are read, since a sister tip with no row yet may be given its name later
+ * (Sanchez-Fenollosa 2025). The named one is kept; a node left with one child collapses.
+ *
+ * @param document - Extraction document with its labels read; changed in place.
+ * @param image - The figure in the document's frame.
+ * @returns A note when tips were joined.
+ */
+export function joinFrameEdgeTips(document: ExtractionDocument, image: RgbaImage): Array<QcIssue>
+{
+    const { width, height, data } = image;
+    const glyph = document.glyphHeight;
+    const thickness = Math.max(1, Math.round(document.profile.lineThickness));
+    let joined = 0;
+
+    function isDark(x: number, y: number): boolean
+    {
+        const offset = 4 * (y * width + x);
+
+        return x >= 0 && y >= 0 && x < width && y < height && 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < discDarkest;
+    }
+
+    // Whether a wall stands between two heights at a column or a few pixels off it.
+    function hasWall(x: number, top: number, bottom: number): boolean
+    {
+        for (let column = x - thickness - 2; column <= x + thickness + 2; column++)
+        {
+            let whole = true;
+
+            for (let y = top; whole && y <= bottom; y++)
+            {
+                whole = isDark(column, y) || isDark(column + 1, y);
+            }
+
+            if (whole)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // How many glyphs the row of a tip holds.
+    function countGlyphs(tip: Tip): number
+    {
+        for (const row of document.textLines)
+        {
+            if (row.id === tip.textLine)
+            {
+                return row.glyphCount;
+            }
+        }
+
+        return 0;
+    }
+
+    // Whether two tips are children of one node, next to each other.
+    function areNeighbors(first: Tip, second: Tip): boolean
+    {
+        for (const node of document.nodes)
+        {
+            const at = node.id === first.parent ? node.children.indexOf(first.id) : -1;
+
+            if (at >= 0 && (node.children[at + 1] === second.id || node.children[at - 1] === second.id))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    const dropped = new Set<Tip>();
+
+    for (const kept of document.tips)
+    {
+        // The tip that was read: a name of four glyphs or more.
+        if (kept.label === null || kept.label === "" || countGlyphs(kept) < 4)
+        {
+            continue;
+        }
+
+        for (const other of document.tips)
+        {
+            const apart = Math.abs(kept.y - other.y);
+            const named = other.match?.accepted === true || (other.label !== null && other.label !== "" && countGlyphs(other) >= 4);
+
+            // One line may have been cut a little short of the wall by the name's row.
+            if (other === kept || named || dropped.has(other) || Math.abs(kept.x - other.x) > glyph / 2 || apart < 0.4 * glyph || apart > 1.5 * glyph)
+            {
+                continue;
+            }
+
+            if (!hasWall(Math.round(Math.max(kept.x, other.x)), Math.round(Math.min(kept.y, other.y)), Math.round(Math.max(kept.y, other.y))))
+            {
+                continue;
+            }
+
+            kept.x = Math.max(kept.x, other.x);
+            kept.y = areNeighbors(kept, other) ? (kept.y + other.y) / 2 : kept.y;
+            dropped.add(other);
+        }
+    }
+
+    for (const tip of dropped)
+    {
+        deleteTip(document, tip.id);
+        joined++;
+    }
+
+    return joined === 0 ? [] : [{ severity: "info", code: "frame-edge-tips-joined", message: `${joined} pair(s) of tips at the two lines of a framed range box were made one tip`, subject: null }];
 }
 
 /**

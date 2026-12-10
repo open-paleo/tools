@@ -31,7 +31,7 @@ import { drawSquareMarkers } from "./tip-squares.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
-import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinLooseSisterTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
+import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinFrameEdgeTips, joinLooseSisterTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
 import { splitLadderNodes } from "./ladders.ts";
 import { pairLevelNames, pairStackedNames } from "./level-names.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
@@ -4028,6 +4028,9 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
         }
 
         assignLeftoverNames(document, names);
+
+        // The two lines of a framed range box, each traced to a tip of its own.
+        document.qc.push(...(slantedTrace === null ? joinFrameEdgeTips(document, image) : []));
         measureTextMarks(document.profile, document, textInk, glyphHeight);
 
         if (document.profile.timeScaled.axis !== null)
