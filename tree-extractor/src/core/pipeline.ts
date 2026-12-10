@@ -1895,7 +1895,7 @@ function dropTipsBehindLine(document: ExtractionDocument, glyphHeight: number): 
  * @param glyphHeight - Glyph height in pixels.
  * @returns One informational issue per tip dropped.
  */
-function dropAxisTips(document: ExtractionDocument, glyphHeight: number): Array<QcIssue>
+export function dropAxisTips(document: ExtractionDocument, glyphHeight: number): Array<QcIssue>
 {
     const axis = document.profile.timeScaled.axis;
     const issues = new Array<QcIssue>();
@@ -1932,8 +1932,12 @@ function dropAxisTips(document: ExtractionDocument, glyphHeight: number): Array<
     for (const tip of document.tips)
     {
         const aligned = 2 * most >= document.tips.length && Math.abs(Math.round(tip.x / 4) - column) <= 1 && tip.textLine !== null;
+        // A tip with a row of its own that ends over or under the line, clear of it, ends
+        // on a branch beside the axis and not on the axis (Novas 2012, a tip on a short
+        // bracket beside its sister's long bar, which was taken for the axis).
+        const clear = tip.textLine !== null && (tip.y < axis.y0 - glyphHeight / 2 || tip.y > axis.y1 + glyphHeight / 2);
 
-        if (!aligned && tip.y >= axis.y0 - glyphHeight && tip.y <= axis.y1 + glyphHeight && tip.x >= axis.x0 - 2 * glyphHeight && tip.x <= axis.x1 + 2 * glyphHeight)
+        if (!aligned && !clear && tip.y >= axis.y0 - glyphHeight && tip.y <= axis.y1 + glyphHeight && tip.x >= axis.x0 - 2 * glyphHeight && tip.x <= axis.x1 + 2 * glyphHeight)
         {
             onAxis.push(tip.id);
         }

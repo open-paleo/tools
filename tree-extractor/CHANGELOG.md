@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A tip with a name of its own that ends over or under the line read as the time axis,
+  clear of it, is no longer dropped as a tip on the axis.
 - A node drawn as an open ring is read where its stem is an upright that ends against
   the ring's side: the line of the node before, run down to the ring of a clade inside it.
 - The middle name of three on a node gets its tip where its row took in the disc on the
