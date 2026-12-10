@@ -116,3 +116,43 @@ test("a ring with a branch on one side only is no node", () =>
 
     assert.equal(drawRingNodes([], horizontals, ink, 16, 3), 0);
 });
+
+test("an open ring at the foot of an upright, with a branch over and one under, is a node", () =>
+{
+    const { ink, horizontals } = createRingFigure();
+
+    // No stem from the left: the line of the node before runs down to the ring's side.
+    for (let y = 99; y < 102; y++)
+    {
+        ink.data.fill(0, y * ink.width + 40, y * ink.width + 190);
+    }
+
+    fill(ink, 187, 20, 191, 104);
+    horizontals.shift();
+
+    const verticals: Array<Segment> = [{ id: "v1", orientation: "vertical", box: { x0: 187, y0: 20, x1: 191, y1: 104 } }];
+
+    assert.equal(drawRingNodes(verticals, horizontals, ink, 16, 3), 1);
+    assert.equal(verticals.length, 2);
+    assert.equal(verticals[1].box.y0, 78);
+    assert.equal(verticals[1].box.y1, 123);
+    assert.equal(horizontals.length, 3);
+    assert.equal(horizontals[2].box.x0, 191);
+    assert.ok(horizontals[2].box.x1 >= 199 && horizontals[2].box.x1 <= 203);
+    assert.equal(horizontals[0].box.x0, verticals[1].box.x0);
+});
+
+test("an upright that ends with no ring beside it is left alone", () =>
+{
+    const ink: Mask = { width: 500, height: 200, data: new Uint8Array(500 * 200) };
+
+    fill(ink, 187, 20, 191, 104);
+    fill(ink, 190, 78, 400, 81);
+
+    const verticals: Array<Segment> = [{ id: "v1", orientation: "vertical", box: { x0: 187, y0: 20, x1: 191, y1: 104 } }];
+    const horizontals: Array<Segment> = [{ id: "h1", orientation: "horizontal", box: { x0: 190, y0: 78, x1: 400, y1: 81 } }];
+
+    assert.equal(drawRingNodes(verticals, horizontals, ink, 16, 3), 0);
+    assert.equal(verticals.length, 1);
+    assert.equal(horizontals.length, 1);
+});

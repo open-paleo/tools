@@ -2888,22 +2888,17 @@ export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segm
         highest = Math.max(highest, Number(vertical.id.slice(1)) || 0);
     }
 
-    for (const stem of horizontals)
+    const added = new Array<Segment>();
+
+    // Reads the ring whose hollow begins at a point, with the branch or the upright that
+    // comes to it, and sets its line.
+    function drawRing(start: number, level: number, stem: Segment | null, upright: Segment | null): boolean
     {
-        const level = Math.round((stem.box.y0 + stem.box.y1) / 2);
-        let start = stem.box.x1 - 2;
-
-        // Past the ring's near side, into the hollow.
-        while (start <= stem.box.x1 + thickness + 4 && isInk(start, level))
-        {
-            start++;
-        }
-
         const across = measureHollow(start, level, 1, 0);
 
         if (isInk(start, level) || across < 0.4 * glyph || across > 2 * glyph)
         {
-            continue;
+            return false;
         }
 
         const center = start + Math.floor(across / 2);
@@ -2913,19 +2908,37 @@ export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segm
         // Round: as far up and down from its middle as half across, to a third.
         if (up < 0 || down < 0 || Math.abs(up - across / 2) > Math.max(2, across / 3) || Math.abs(down - across / 2) > Math.max(2, across / 3))
         {
-            continue;
+            return false;
+        }
+
+        // At an upright's end the hollow must be round on the slant as well: the space
+        // between an upright and a short bracket beside it is a hollow too, with corners
+        // (Wu 2015, on lines half as thick as the type is tall).
+        if (upright !== null)
+        {
+            const reach = 0.85 * across / 2 + 1;
+
+            for (const [stepX, stepY] of [[1, 1], [1, -1], [-1, 1], [-1, -1]])
+            {
+                const slant = measureHollow(center, level, stepX, stepY);
+
+                if (slant < 0 || slant > reach)
+                {
+                    return false;
+                }
+            }
         }
 
         let standing = false;
 
         for (const vertical of verticals)
         {
-            standing = standing || (Math.abs((vertical.box.x0 + vertical.box.x1) / 2 - center) <= across && vertical.box.y0 <= level + across && vertical.box.y1 >= level - across && vertical.box.y1 - vertical.box.y0 >= across);
+            standing = standing || (vertical !== upright && Math.abs((vertical.box.x0 + vertical.box.x1) / 2 - center) <= across && vertical.box.y0 <= level + across && vertical.box.y1 >= level - across && vertical.box.y1 - vertical.box.y0 >= across);
         }
 
         if (standing)
         {
-            continue;
+            return false;
         }
 
         let upper: Segment | null = null;
@@ -2936,7 +2949,7 @@ export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segm
             const middle = Math.round((child.box.y0 + child.box.y1) / 2);
             const away = Math.abs(middle - level);
 
-            if (child === stem || child.box.x0 < center - thickness - 2 || child.box.x0 > center + across + glyph || away < across / 2 || away > across / 2 + 2.5 * glyph)
+            if (child === stem || added.includes(child) || child.box.x0 < center - thickness - 2 || child.box.x0 > center + across + glyph || away < across / 2 || away > across / 2 + 2.5 * glyph)
             {
                 continue;
             }
@@ -2967,15 +2980,81 @@ export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segm
 
         if (upper === null || lower === null)
         {
-            continue;
+            return false;
         }
 
         highest++;
         verticals.push({ id: `v${highest}`, orientation: "vertical", box: { x0: center - 1, y0: upper.box.y0, x1: center + 1, y1: lower.box.y1 } });
-        stem.box.x1 = center + 1;
         upper.box.x0 = center - 1;
         lower.box.x0 = center - 1;
-        drawn++;
+
+        if (stem !== null)
+        {
+            stem.box.x1 = center + 1;
+        }
+        else if (upright !== null)
+        {
+            // The step from the upright's end to the ring's line, through the ring's middle.
+            added.push({ id: "", orientation: "horizontal", box: { x0: upright.box.x1, y0: level - Math.floor(thickness / 2), x1: center + 1, y1: level - Math.floor(thickness / 2) + thickness } });
+        }
+
+        return true;
+    }
+
+    for (const stem of horizontals)
+    {
+        const level = Math.round((stem.box.y0 + stem.box.y1) / 2);
+        let start = stem.box.x1 - 2;
+
+        // Past the ring's near side, into the hollow.
+        while (start <= stem.box.x1 + thickness + 4 && isInk(start, level))
+        {
+            start++;
+        }
+
+        drawn += drawRing(start, level, stem, null) ? 1 : 0;
+    }
+
+    // The same where the stem is an upright that ends against the ring's side: the line of
+    // the node before, run down to the ring of a clade inside it (Diez Diaz 2025, the ring
+    // of a subfamily at the foot of its family's line). The ring's middle lies up to a
+    // glyph short of the upright's end.
+    for (const upright of [...verticals])
+    {
+        let found = false;
+
+        for (const end of [upright.box.y1, upright.box.y0])
+        {
+            for (let back = 0; back <= glyph && !found && upright.box.y1 - upright.box.y0 >= 2 * glyph; back++)
+            {
+                const level = end === upright.box.y1 ? end - back : end + back;
+                let start = upright.box.x1 - 1;
+
+                // From the upright's own ink through the ring's near side, into the hollow.
+                while (start <= upright.box.x1 + thickness + 4 && isInk(start, level))
+                {
+                    start++;
+                }
+
+                found = start > upright.box.x1 && drawRing(start, level, null, upright);
+            }
+        }
+
+        drawn += found ? 1 : 0;
+    }
+
+    let last = 0;
+
+    for (const horizontal of horizontals)
+    {
+        last = Math.max(last, Number(horizontal.id.slice(1)) || 0);
+    }
+
+    for (const step of added)
+    {
+        last++;
+        step.id = `h${last}`;
+        horizontals.push(step);
     }
 
     return drawn;

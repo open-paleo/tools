@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A node drawn as an open ring is read where its stem is an upright that ends against
+  the ring's side: the line of the node before, run down to the ring of a clade inside it.
 - A named tip that hangs on nothing is joined to the named tip of the next row where
   pieces of one upright stand between the two: the node of a pair whose pale line came
   out broken (`loose-sister-tips-joined`).
