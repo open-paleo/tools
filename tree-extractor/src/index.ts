@@ -4,8 +4,10 @@
  */
 
 export type * from "./core/types.ts";
-export type { ExtractOptions, Parameters } from "./core/pipeline.ts";
-export { defaultParameters, extractTree, formatTimings } from "./core/pipeline.ts";
+export type { ExtractOptions, Parameters } from "./core/parameters.ts";
+export { defaultParameters } from "./core/parameters.ts";
+export { extractTree } from "./core/pipeline.ts";
+export { formatTimings } from "./core/quality.ts";
 export type { NewickOptions, ParsedNode } from "./core/newick.ts";
 export { collectTreeTaxa, extractFirstTreeFromNexus, formatDocumentAsNewick, formatDocumentTreesAsNewick, getTipDisplayName, parseNewick } from "./core/newick.ts";
 export { findTreeRoots } from "./core/tree.ts";

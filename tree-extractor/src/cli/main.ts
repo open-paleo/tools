@@ -11,7 +11,8 @@ import * as url from "node:url";
 import * as tesseract from "tesseract.js";
 
 import type { Box, LayoutKind, ProfileOverrides, SupportLabelStyle } from "../core/types.ts";
-import { extractTree, formatTimings } from "../core/pipeline.ts";
+import { extractTree } from "../core/pipeline.ts";
+import { formatTimings } from "../core/quality.ts";
 import { formatProfile } from "../core/profile.ts";
 import { collectTreeTaxa, formatDocumentTreesAsNewick } from "../core/newick.ts";
 import { renderTreeSvg } from "../core/render.ts";

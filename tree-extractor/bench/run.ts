@@ -14,7 +14,8 @@ import type { Box, CladeMark, ExtractionDocument, FigureProfile, LayoutKind, Ocr
 import { collectConnected, findTreeRoots, refreshDisconnectedIssues } from "../src/core/tree.ts";
 import { findRootOf, joinAtTip } from "../src/core/edit.ts";
 import { formatProfile } from "../src/core/profile.ts";
-import { extractTree, formatTimings } from "../src/core/pipeline.ts";
+import { extractTree } from "../src/core/pipeline.ts";
+import { formatTimings } from "../src/core/quality.ts";
 import { formatDocumentAsNewick, formatDocumentTreesAsNewick } from "../src/core/newick.ts";
 import type { ParsedNode } from "../src/core/newick.ts";
 import { extractFirstTreeFromNexus, parseNewick } from "../src/core/newick.ts";

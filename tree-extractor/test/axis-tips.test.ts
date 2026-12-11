@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { ExtractionDocument, TextLine, Tip, TreeNode } from "../src/core/types.ts";
-import { dropAxisTips, removeNumericDebrisTips } from "../src/core/pipeline.ts";
+import { dropAxisTips } from "../src/core/tips/axis-tips.ts";
+import { removeNumericDebrisTips } from "../src/core/tips/debris-tips.ts";
 import { createEmptyProfile } from "../src/core/profile.ts";
 
 /**

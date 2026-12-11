@@ -9,7 +9,7 @@ import { formatDocumentAsNewick, getNodeDisplayLabel, getTipDisplayName } from "
 import { rotateBox } from "../core/geometry.ts";
 import type { TesseractLike, TesseractPaths } from "../ocr/tesseract.ts";
 import { viewerMarkup } from "./template.ts";
-import { formatTimings } from "../core/pipeline.ts";
+import { formatTimings } from "../core/quality.ts";
 import { createTesseractOcr } from "../ocr/tesseract.ts";
 import { addSecondOpinion } from "../ocr/paddle.ts";
 import type { Box } from "../core/types.ts";
