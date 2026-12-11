@@ -59,6 +59,7 @@
         "build": "tsc -p tsconfig.build.json && node --experimental-strip-types scripts/copy-assets.ts",
         "prepack": "npm run build",
         "bench:causes": "node --experimental-strip-types bench/causes.ts",
+        "bench:snapshot": "node --experimental-strip-types bench/snapshot.ts",
         "bench:no-names": "node --experimental-strip-types bench/parallel.ts --no-names && node --experimental-strip-types bench/parallel.ts --holdout --no-names && node --experimental-strip-types bench/causes.ts --no-names"
     },
     "dependencies": {
