@@ -1892,6 +1892,127 @@ export function cutRowsPastBlocks(document: ExtractionDocument, textInk: Mask): 
 }
 
 /**
+ * Gives a tip with no name the part of a tall row it stands in. A clade's name in capitals
+ * may be set level with the gap between two tips, an arrow before it, and is found as one
+ * row with the name of the tip over it: two lines deep, and no tip's row (Cau 2018, a
+ * genus, a bracket's arrow and its family's name, with an age under the genus).
+ *
+ * A tip with no row stands in the first four glyphs of an unassigned row 1.8 glyphs tall
+ * or more. On the tip's own level, six tenths of a glyph over and under it, lettering
+ * begins within two glyphs and a half after the tip and runs to a gap a glyph wide or to
+ * an upright that crosses the level, a glyph and a half tall. Three glyphs of it or more
+ * are made a row of the tip's own, where they are lettering with spaces in it and four
+ * glyphs or more of the row lie beyond; the tall row is left as it was.
+ *
+ * @param document - Extraction document, before labels are read; changed in place.
+ * @param textInk - Text ink, the lines with it.
+ * @returns A note when rows were made.
+ */
+export function partTallRowsAtTips(document: ExtractionDocument, textInk: Mask): Array<QcIssue>
+{
+    const glyph = document.glyphHeight;
+    const made = new Array<TextLine>();
+    let highest = 0;
+
+    for (const row of document.textLines)
+    {
+        highest = Math.max(highest, Number(row.id.slice(1)) || 0);
+    }
+
+    // Whether a column holds ink between two heights.
+    function hasInk(x: number, y0: number, y1: number): boolean
+    {
+        for (let y = y0; y < y1; y++)
+        {
+            if (textInk.data[y * textInk.width + x] === 1)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The first upright after a column that crosses a level, or the image's width.
+    function findUprightAfter(x: number, level: number): number
+    {
+        let first = textInk.width;
+
+        for (const vertical of document.verticals)
+        {
+            const { box } = vertical;
+
+            if (box.x0 > x && box.x0 < first && box.y0 <= level && box.y1 >= level && box.y1 - box.y0 >= 1.5 * glyph)
+            {
+                first = box.x0;
+            }
+        }
+
+        return first;
+    }
+
+    for (const tip of document.tips)
+    {
+        if (tip.textLine !== null || tip.parent === null)
+        {
+            continue;
+        }
+
+        for (const row of document.textLines)
+        {
+            const { box } = row;
+
+            if (row.role !== "unassigned" || row.frame !== undefined || row.glyphCount < 12 || box.y1 - box.y0 < 1.8 * glyph || tip.x < box.x0 || tip.x > box.x0 + 4 * glyph || tip.y < box.y0 || tip.y > box.y1)
+            {
+                continue;
+            }
+
+            const top = Math.max(box.y0, Math.round(tip.y - 0.6 * glyph));
+            const bottom = Math.min(box.y1, Math.round(tip.y + 0.6 * glyph));
+            const stop = Math.min(box.x1, findUprightAfter(Math.round(tip.x), Math.round(tip.y)) - 1);
+            let start = Math.round(tip.x) + 2;
+
+            while (start < stop && start <= tip.x + 2.5 * glyph && !hasInk(start, top, bottom))
+            {
+                start++;
+            }
+
+            let end = start;
+            let blank = 0;
+            let letters = 0;
+
+            for (let x = start; x < stop && blank < glyph; x++)
+            {
+                letters += blank > 0 && hasInk(x, top, bottom) ? 1 : 0;
+                blank = hasInk(x, top, bottom) ? 0 : blank + 1;
+                end = blank === 0 ? x + 1 : end;
+            }
+
+            // Lettering, with the spaces between its letters, and more of the row after
+            // it: the bar of a range is one piece, and a name alone in its row needs no
+            // parting (Hendrickx 2024, the lines of range boxes given rows of their own).
+            if (start > tip.x + 2.5 * glyph || end - start < 3 * glyph || letters < 4 || box.x1 - end < 4 * glyph)
+            {
+                continue;
+            }
+
+            highest++;
+
+            const own: TextLine = { id: `l${highest}`, box: { x0: start, y0: top, x1: end, y1: bottom }, glyphCount: Math.max(4, Math.round((end - start) / (0.6 * glyph))), role: "tip", ocr: null };
+
+            made.push(own);
+            tip.textLine = own.id;
+
+            break;
+        }
+    }
+
+    document.textLines.push(...made);
+
+    return made.length === 0 ? [] : [{ severity: "info", code: "tall-rows-parted", message: `${made.length} tip(s) with no name were given the part of a tall row on their own level`, subject: null }];
+}
+
+/**
  * Cuts a row of text back to where its own tip stands. On a ladder of short nodes with
  * large type, a support value, the node's line, the branch of a tip and the tip's name
  * stand on one level a few pixels apart and are found as one row: the tip then stands

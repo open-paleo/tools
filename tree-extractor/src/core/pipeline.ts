@@ -31,7 +31,7 @@ import { drawSquareMarkers } from "./tip-squares.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
-import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinFrameEdgeTips, joinLooseSisterTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
+import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinFrameEdgeTips, joinLooseSisterTips, partTallRowsAtTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "./range-bars.ts";
 import { splitLadderNodes } from "./ladders.ts";
 import { pairLevelNames, pairStackedNames } from "./level-names.ts";
 import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
@@ -3914,6 +3914,8 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
     document.qc.push(...cutRowsPastBlocks(document, textInk));
     // And one that took in its tip's node and branch begins after the tip.
     document.qc.push(...cutRowsAtOwnBranches(document, textInk));
+    // And a tall row that holds a tip's name with a clade's name beside it is parted.
+    document.qc.push(...partTallRowsAtTips(document, textInk));
     // And one that begins with a node's age set over the start of the name.
     document.qc.push(...joinNamesUnderAges(document));
     assignLabels(document);

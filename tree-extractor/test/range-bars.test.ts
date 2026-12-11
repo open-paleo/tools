@@ -5,7 +5,7 @@ import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../
 import { createEmptyProfile } from "../src/core/profile.ts";
 import type { Mask } from "../src/core/types.ts";
 import { joinNamesUnderAges, pairShortNames } from "../src/core/labels.ts";
-import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinFrameEdgeTips, joinLooseSisterTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
+import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinFrameEdgeTips, joinLooseSisterTips, partTallRowsAtTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
 
 const ground = [152, 197, 226];
 const slate = [76, 92, 118];
@@ -1040,4 +1040,62 @@ test("joinFrameEdgeTips: a second line of the kept tip's name, read by itself, g
     assert.equal(document.tips.length, 2);
     assert.equal(document.tips[1].id, "t1");
     assert.equal(document.textLines[1].role, "unassigned");
+});
+
+/**
+ * Reads a figure with a tip that stands in a row two lines deep: its name on its own
+ * level, an arrow's upright after the name, and a second name lower down after that.
+ *
+ * @param tall - How tall the row is.
+ * @returns The document after the step.
+ */
+function partRowOfTwoLines(tall: number): ExtractionDocument
+{
+    const ink: Mask = { width: 600, height: 200, data: new Uint8Array(600 * 200) };
+
+    // The name from 110 to 200 on the tip's level, and a second from 230 lower down.
+    for (let x = 110; x < 200; x += 8)
+    {
+        for (let y = 94; y < 106; y++)
+        {
+            ink.data.fill(1, y * 600 + x, y * 600 + x + 3);
+        }
+    }
+
+    for (let x = 230; x < 330; x += 8)
+    {
+        for (let y = 102; y < 116; y++)
+        {
+            ink.data.fill(1, y * 600 + x, y * 600 + x + 3);
+        }
+    }
+
+    const document = createDocument(
+        [createTip("t1", 100, 100, null), createTip("t2", 300, 40, null)],
+        [{ id: "l7", box: { x0: 96, y0: 92, x1: 330, y1: 92 + tall }, glyphCount: 24, role: "unassigned", ocr: null }],
+    );
+
+    document.verticals.push({ id: "v1", orientation: "vertical", box: { x0: 212, y0: 90, x1: 214, y1: 120 } });
+    partTallRowsAtTips(document, ink);
+
+    return document;
+}
+
+test("partTallRowsAtTips: a tip in a row two lines deep gets the lettering on its own level, up to the arrow", () =>
+{
+    const document = partRowOfTwoLines(26);
+
+    assert.equal(document.textLines.length, 2);
+    assert.equal(document.tips[0].textLine, "l8");
+    assert.deepEqual(document.textLines[1].box, { x0: 110, y0: 93, x1: 201, y1: 107 });
+    assert.equal(document.textLines[1].role, "tip");
+    assert.equal(document.textLines[0].role, "unassigned");
+});
+
+test("partTallRowsAtTips: a row one line deep is left whole", () =>
+{
+    const document = partRowOfTwoLines(16);
+
+    assert.equal(document.textLines.length, 1);
+    assert.equal(document.tips[0].textLine, null);
 });

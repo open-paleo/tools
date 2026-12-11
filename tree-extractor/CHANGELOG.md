@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A tip's name is read where a clade's name set beside it, level with the gap between
+  two tips, made one row two lines deep of the two.
 - Two pie charts that overlap on a slant are read as two nodes, the second a child of
   the first, and no longer as one node with the children of both.
 - The `reading-doubtful` warning no longer counts branch ends with no label against a
