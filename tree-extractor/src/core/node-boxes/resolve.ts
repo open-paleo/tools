@@ -4,10 +4,11 @@
  */
 
 import type { Box, RgbaImage } from "../types.ts";
-import type { BoxLink, BoxSurvey } from "./boxes.ts";
+import type { BoxLink, BoxSurvey, LetteredBox } from "./boxes.ts";
 import { compareNumbers } from "./boxes.ts";
 import { darkest, darkestTinted, darkChroma, prepareSurveyInk } from "./survey-ink.ts";
 import { surveyBoxes } from "./survey.ts";
+import { LinePen } from "./line-pen.ts";
 
 /**
  * Two pies that overlap on a slant, by their places in the survey.
@@ -133,16 +134,64 @@ export function resolveNodeBoxes(image: RgbaImage): NodeBoxResult
 }
 
 /**
- * Replaces the boxes and discs of a survey by lines, where the figure is of a kind that has
- * them on its nodes.
- *
- * @param image - The figure.
- * @param survey - What was found on it.
- * @returns The image, and how many marks were read.
+ * What a box on a figure is taken for.
  */
-function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
+type BoxKind = "node" | "bar" | "other";
+
+/**
+ * The boxes and discs of a survey sorted into kinds, on a figure that has them on its nodes.
+ */
+type BoxClasses = {
+    /**
+     * The kind of each box.
+     */
+    kinds: Array<BoxKind>;
+
+    /**
+     * The link each bar is met at, or null.
+     */
+    chosen: Array<BoxLink | null>;
+
+    /**
+     * How many boxes stand on nodes.
+     */
+    nodes: number;
+
+    /**
+     * How many bars stand on tips.
+     */
+    bars: number;
+
+    /**
+     * How many pies stand on nodes.
+     */
+    pies: number;
+
+    /**
+     * Whether the figure sets boxes on its nodes and bars on its tips.
+     */
+    ranged: boolean;
+
+    /**
+     * Whether the figure sets pies on its nodes.
+     */
+    pied: boolean;
+};
+
+/**
+ * Breadth of the rim painted out around a box or a disc, in pixels.
+ */
+const rim = 2;
+
+/**
+ * Sorts the boxes and discs of a survey into nodes, bars and the rest, and tells whether
+ * the figure is of a kind that has them on its nodes.
+ *
+ * @param survey - What was found on the figure.
+ * @returns The kinds, or null when the figure is of neither kind.
+ */
+function classifyBoxes(survey: BoxSurvey): BoxClasses | null
 {
-    const { width, height } = image;
     const { boxes } = survey;
     const kinds = new Array<"node" | "bar" | "other">();
 
@@ -325,7 +374,7 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
 
     if (!ranged && !pied)
     {
-        return { image, nodes: 0, bars: 0, pies: 0, shortestUpright: Infinity };
+        return null;
     }
 
     for (let index = 0; index < boxes.length; index++)
@@ -367,74 +416,21 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         }
     }
 
-    const data = new Uint8ClampedArray(image.data);
-    const half = Math.floor(survey.thickness / 2);
+    return { kinds, chosen, nodes, bars, pies, ranged, pied };
+}
 
-    function paint(x0: number, y0: number, x1: number, y1: number, value: number): void
-    {
-        for (let y = Math.max(0, Math.min(y0, y1)); y <= Math.min(height - 1, Math.max(y0, y1)); y++)
-        {
-            for (let x = Math.max(0, Math.min(x0, x1)); x <= Math.min(width - 1, Math.max(x0, x1)); x++)
-            {
-                const offset = 4 * (y * width + x);
-
-                data[offset] = value;
-                data[offset + 1] = value;
-                data[offset + 2] = value;
-                data[offset + 3] = 255;
-            }
-        }
-    }
-
-    function drawAcross(x0: number, x1: number, y: number): void
-    {
-        paint(x0 - half, y - half, x1 + half, y - half + survey.thickness - 1, 0);
-    }
-
-    // The uprights drawn for one pie, those in one column taken together from the highest
-    // to the lowest, are its node's uprights; the shortest over the figure is kept for the
-    // caller. Column by column: a branch that leaves from the pie's shoulder has an
-    // upright of its own, a third of the node's in length (Sallam 2018, Saltasaurus).
-    const spans = new Array<Array<number>>();
-    let shortestUpright = Infinity;
-
-    let counted = false;
-
-    // How far apart two uprights of one pie may stand and be one: a quarter of the pie,
-    // and any distance on a small pie, whose lines are met a few pixels off wherever they
-    // leave it (Zhang 2024).
-    let aside = survey.thickness;
-
-    function closeSpan(): void
-    {
-        for (const [, top, bottom] of counted ? spans : [])
-        {
-            if (bottom - top > 2 * survey.thickness)
-            {
-                shortestUpright = Math.min(shortestUpright, bottom - top);
-            }
-        }
-
-        spans.length = 0;
-    }
-
-    function drawUpright(x: number, y0: number, y1: number): void
-    {
-        paint(x - half, y0 - half, x - half + survey.thickness - 1, y1 + half, 0);
-
-        for (const span of spans)
-        {
-            if (Math.abs(span[0] - x) <= aside)
-            {
-                span[1] = Math.min(span[1], y0);
-                span[2] = Math.max(span[2], y1);
-
-                return;
-            }
-        }
-
-        spans.push([x, Math.min(y0, y1), Math.max(y0, y1)]);
-    }
+/**
+ * Paints out the bars and bands behind the drawing, and then the boxes and discs.
+ *
+ * @param pen - The pen; it draws on its copy of the image.
+ * @param survey - What was found on the figure.
+ * @param classes - The kinds of its boxes.
+ */
+function eraseBoxes(pen: LinePen, survey: BoxSurvey, classes: BoxClasses): void
+{
+    const { width, height, data } = pen;
+    const { boxes } = survey;
+    const { kinds, ranged, pied } = classes;
 
     // The bars and bands behind the drawing go first, then the boxes; the lines are drawn
     // last, over the white.
@@ -496,8 +492,6 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         }
     }
 
-    const rim = 2;
-
     for (let index = 0; index < boxes.length; index++)
     {
         if (kinds[index] !== "other" && boxes[index].round === true)
@@ -514,7 +508,7 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
                 {
                     if ((x - centerX) * (x - centerX) + (y - centerY) * (y - centerY) <= radius * radius)
                     {
-                        paint(x, y, x, y, 255);
+                        pen.paint(x, y, x, y, 255);
                     }
                 }
             }
@@ -523,9 +517,22 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         {
             const { box } = boxes[index];
 
-            paint(box.x0 - rim, box.y0 - rim, box.x1 - 1 + rim, box.y1 - 1 + rim, 255);
+            pen.paint(box.x0 - rim, box.y0 - rim, box.x1 - 1 + rim, box.y1 - 1 + rim, 255);
         }
     }
+}
+
+/**
+ * Joins two pies that touch one over the other into one upright, and finds those that
+ * overlap on a slant: a step.
+ *
+ * @param survey - What was found on the figure.
+ * @param pied - Whether the figure sets pies on its nodes.
+ * @returns The steps.
+ */
+function pairTouchingPies(survey: BoxSurvey, pied: boolean): Array<PieStep>
+{
+    const { boxes } = survey;
 
     // Two pies one over the other, touching, are two nodes with no branch between: they
     // are drawn as one upright. The lines that leave their far ends, up from the upper and
@@ -661,6 +668,21 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         }
     }
 
+    return steps;
+}
+
+/**
+ * Draws the outlined bars of a figure with pies as lines along their middles.
+ *
+ * @param pen - The pen; it draws on its copy of the image.
+ * @param survey - What was found on the figure.
+ * @param classes - The kinds of its boxes.
+ */
+function drawOutlinedBars(pen: LinePen, survey: BoxSurvey, classes: BoxClasses): void
+{
+    const { boxes } = survey;
+    const { kinds, pied } = classes;
+
     // On a figure with pies an outlined bar is its tip's branch, drawn thick: it becomes a
     // line along its middle. Left as a bar it is a line or no line by how thick the
     // figure's other ink happens to be (Sallam 2018, bars of 24 pixels on lines of 3, read
@@ -716,9 +738,23 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         }
 
         // With the rounded ends, which lie a little past the last place measured.
-        paint(bar.x0 - (bar.y1 - bar.y0), bar.y0 - 1, bar.x1 + (bar.y1 - bar.y0), bar.y1, 255);
-        drawAcross(bar.x0 - (bar.y1 - bar.y0), bar.x1 - 1, level);
+        pen.paint(bar.x0 - (bar.y1 - bar.y0), bar.y0 - 1, bar.x1 + (bar.y1 - bar.y0), bar.y1, 255);
+        pen.drawAcross(bar.x0 - (bar.y1 - bar.y0), bar.x1 - 1, level);
     }
+}
+
+/**
+ * Draws the lines of each node over its box or disc.
+ *
+ * @param pen - The pen; it draws on its copy of the image.
+ * @param survey - What was found on the figure.
+ * @param classes - The kinds of its boxes.
+ */
+function drawNodes(pen: LinePen, survey: BoxSurvey, classes: BoxClasses): void
+{
+    const { width } = pen;
+    const { boxes } = survey;
+    const { kinds, chosen } = classes;
 
     for (let index = 0; index < boxes.length; index++)
     {
@@ -733,12 +769,12 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
 
             if (link.side === "left")
             {
-                drawAcross(box.x0 - rim - survey.thickness, box.x1 + rim, link.at);
+                pen.drawAcross(box.x0 - rim - survey.thickness, box.x1 + rim, link.at);
             }
             else
             {
-                drawUpright(link.at, link.side === "top" ? box.y0 - rim - survey.thickness : middle, link.side === "top" ? middle : box.y1 + rim + survey.thickness);
-                drawAcross(link.at, box.x1 + rim, middle);
+                pen.drawUpright(link.at, link.side === "top" ? box.y0 - rim - survey.thickness : middle, link.side === "top" ? middle : box.y1 + rim + survey.thickness);
+                pen.drawAcross(link.at, box.x1 + rim, middle);
             }
 
             continue;
@@ -750,9 +786,9 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         }
 
         // The span of the node before is closed; a box's uprights are not counted.
-        closeSpan();
-        counted = boxes[index].round === true;
-        aside = survey.small ? width : Math.max(survey.thickness, Math.round((box.x1 - box.x0) / 4));
+        pen.closeSpan();
+        pen.counted = boxes[index].round === true;
+        pen.aside = survey.small ? width : Math.max(survey.thickness, Math.round((box.x1 - box.x0) / 4));
 
         // The uprights first: each line through the top or the bottom runs in to the
         // middle, and two at one place make one upright through the box.
@@ -802,7 +838,7 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
             {
                 if (x !== own)
                 {
-                    drawUpright(x, box.y0 - rim - survey.thickness, box.y1 + rim + survey.thickness);
+                    pen.drawUpright(x, box.y0 - rim - survey.thickness, box.y1 + rim + survey.thickness);
 
                     for (let at = met.length - 1; at >= 0; at--)
                     {
@@ -836,14 +872,14 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
             // Demandasaurus).
             if (dot.ink !== undefined)
             {
-                paint(dot.ink.x0 - 1, dot.ink.y0 - 1, dot.ink.x1, dot.ink.y1, 255);
+                pen.paint(dot.ink.x0 - 1, dot.ink.y0 - 1, dot.ink.x1, dot.ink.y1, 255);
             }
 
             for (let y = dot.y - reach; y <= dot.y + reach; y++)
             {
                 const chord = Math.floor(Math.sqrt(Math.max(0, reach * reach - (y - dot.y) * (y - dot.y))));
 
-                paint(dot.x - chord, y, dot.x + chord, y, 255);
+                pen.paint(dot.x - chord, y, dot.x + chord, y, 255);
             }
         }
 
@@ -859,8 +895,8 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
                 const { dot } = link;
                 const end = dot.toward === "right" ? dot.x + Math.round(dot.breadth / 2) : dot.x - Math.round(dot.breadth / 2);
 
-                drawUpright(link.at, Math.min(middle, dot.y), Math.max(middle, dot.y));
-                drawAcross(Math.min(link.at, end), Math.max(link.at, end), dot.y);
+                pen.drawUpright(link.at, Math.min(middle, dot.y), Math.max(middle, dot.y));
+                pen.drawAcross(Math.min(link.at, end), Math.max(link.at, end), dot.y);
                 uprights.push(link.at);
             }
             else if ((link.side === "top" || link.side === "bottom") && link.turn !== undefined && link.rim !== undefined)
@@ -868,12 +904,12 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
                 // A line turned into the upright of a pair of pies: its own stretch from
                 // the rim to its end is taken out, and it is drawn up the pair's column
                 // and across to where it ended.
-                paint(link.at - 2 * survey.thickness, Math.min(link.rim.y, link.turn.y) + (link.side === "top" ? 2 * survey.thickness : 0), link.at + 2 * survey.thickness, Math.max(link.rim.y, link.turn.y) - (link.side === "bottom" ? 2 * survey.thickness : 0), 255);
-                drawUpright(link.turn.column, Math.min(link.turn.y, middle), Math.max(link.turn.y, middle));
-                drawAcross(Math.min(link.turn.column, link.at), Math.max(link.turn.column, link.at), link.turn.y);
+                pen.paint(link.at - 2 * survey.thickness, Math.min(link.rim.y, link.turn.y) + (link.side === "top" ? 2 * survey.thickness : 0), link.at + 2 * survey.thickness, Math.max(link.rim.y, link.turn.y) - (link.side === "bottom" ? 2 * survey.thickness : 0), 255);
+                pen.drawUpright(link.turn.column, Math.min(link.turn.y, middle), Math.max(link.turn.y, middle));
+                pen.drawAcross(Math.min(link.turn.column, link.at), Math.max(link.turn.column, link.at), link.turn.y);
                 uprights.push(link.turn.column);
             }
-            else if ((link.side === "top" || link.side === "bottom") && link.rim !== undefined && boxes[index].round === true && !survey.small && findTeeColumn(met, link, box, aside) !== null)
+            else if ((link.side === "top" || link.side === "bottom") && link.rim !== undefined && boxes[index].round === true && !survey.small && findTeeColumn(met, link, box, pen.aside) !== null)
             {
                 // A branch that leaves level from the far shoulder, on a pie whose other
                 // branch leaves straight from the middle of its other end: the node's
@@ -881,10 +917,10 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
                 // branch leaves it there. With an upright of its own at the shoulder, the
                 // stem ran through the first upright to reach the second, a tee the
                 // tracer does not take (Sallam 2018, Saltasaurus over Neuquensaurus).
-                const column = findTeeColumn(met, link, box, aside) as number;
+                const column = findTeeColumn(met, link, box, pen.aside) as number;
 
-                drawUpright(column, Math.min(link.rim.y, middle), Math.max(link.rim.y, middle));
-                drawAcross(Math.min(column, link.at), Math.max(column, link.at), link.rim.y);
+                pen.drawUpright(column, Math.min(link.rim.y, middle), Math.max(link.rim.y, middle));
+                pen.drawAcross(Math.min(column, link.at), Math.max(column, link.at), link.rim.y);
                 uprights.push(column);
             }
             else if (link.side === "top" || link.side === "bottom")
@@ -896,7 +932,7 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
                 const from = link.rim === undefined || boxes[index].round !== true ? box.y0 - rim - survey.thickness : link.rim.y - survey.thickness;
                 const to = link.rim === undefined || boxes[index].round !== true ? box.y1 + rim + survey.thickness : link.rim.y + survey.thickness;
 
-                drawUpright(link.at, link.side === "top" ? Math.min(from, middle) : middle, link.side === "top" ? middle : Math.max(to, middle));
+                pen.drawUpright(link.at, link.side === "top" ? Math.min(from, middle) : middle, link.side === "top" ? middle : Math.max(to, middle));
                 uprights.push(link.at);
             }
         }
@@ -926,8 +962,8 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
                 }
             }
 
-            drawAcross(Math.min(edge, join), Math.max(edge, join), link.at);
-            drawUpright(join, Math.min(link.at, middle), Math.max(link.at, middle));
+            pen.drawAcross(Math.min(edge, join), Math.max(edge, join), link.at);
+            pen.drawUpright(join, Math.min(link.at, middle), Math.max(link.at, middle));
             joins.push(join);
         }
 
@@ -942,11 +978,22 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
 
         if (last > first)
         {
-            drawAcross(first, last, middle);
+            pen.drawAcross(first, last, middle);
         }
     }
 
-    closeSpan();
+    pen.closeSpan();
+}
+
+/**
+ * Draws the steps between pies that overlap on a slant.
+ *
+ * @param pen - The pen; it draws on its copy of the image.
+ * @param boxes - The boxes and discs.
+ * @param steps - The steps.
+ */
+function drawSteps(pen: LinePen, boxes: Array<LetteredBox>, steps: Array<PieStep>): void
+{
 
     // The steps between pies that overlap on a slant: down or up the parent's column to
     // the child's height, and across to the child's column.
@@ -958,9 +1005,37 @@ function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
         const level = Math.round((child.y0 + child.y1 - 1) / 2);
         const from = Math.round((parent.y0 + parent.y1 - 1) / 2);
 
-        drawUpright(column, Math.min(from, level), Math.max(from, level));
-        drawAcross(column, Math.round((child.x0 + child.x1 - 1) / 2), level);
+        pen.drawUpright(column, Math.min(from, level), Math.max(from, level));
+        pen.drawAcross(column, Math.round((child.x0 + child.x1 - 1) / 2), level);
+    }
+}
+
+/**
+ * Replaces the boxes and discs of a survey by lines, where the figure is of a kind that has
+ * them on its nodes.
+ *
+ * @param image - The figure.
+ * @param survey - What was found on it.
+ * @returns The image, and how many marks were read.
+ */
+function resolveSurveyed(image: RgbaImage, survey: BoxSurvey): NodeBoxResult
+{
+    const classes = classifyBoxes(survey);
+
+    if (classes === null)
+    {
+        return { image, nodes: 0, bars: 0, pies: 0, shortestUpright: Infinity };
     }
 
-    return { image: { width, height, data }, nodes, bars, pies, shortestUpright: pies > 0 ? shortestUpright : Infinity };
+    const pen = new LinePen(image, survey.thickness);
+
+    eraseBoxes(pen, survey, classes);
+
+    const steps = pairTouchingPies(survey, classes.pied);
+
+    drawOutlinedBars(pen, survey, classes);
+    drawNodes(pen, survey, classes);
+    drawSteps(pen, survey.boxes, steps);
+
+    return { image: { width: pen.width, height: pen.height, data: pen.data }, nodes: classes.nodes, bars: classes.bars, pies: classes.pies, shortestUpright: classes.pies > 0 ? pen.shortestUpright : Infinity };
 }
