@@ -5,7 +5,10 @@ import type { ExtractionDocument, RgbaImage, TextLine, Tip, TreeNode } from "../
 import { createEmptyProfile } from "../src/core/profile.ts";
 import type { Mask } from "../src/core/types.ts";
 import { joinNamesUnderAges, pairShortNames } from "../src/core/labels.ts";
-import { carryTipsThroughBars, cutRowsAtOwnBranches, cutRowsPastBlocks, joinFrameEdgeTips, joinLooseSisterTips, partTallRowsAtTips, recoverDiscTips, recoverMiddleTips, recoverRoundedEndTips, recoverSisterStubTips, recoverStubTips } from "../src/core/range-bars.ts";
+import { carryTipsThroughBars, recoverRoundedEndTips } from "../src/core/tips/bar-tips.ts";
+import { joinFrameEdgeTips, joinLooseSisterTips, recoverDiscTips, recoverMiddleTips } from "../src/core/tips/node-tips.ts";
+import { recoverSisterStubTips, recoverStubTips } from "../src/core/tips/stub-tips.ts";
+import { cutRowsAtOwnBranches, cutRowsPastBlocks, partTallRowsAtTips } from "../src/core/tips/tip-rows.ts";
 
 const ground = [152, 197, 226];
 const slate = [76, 92, 118];
