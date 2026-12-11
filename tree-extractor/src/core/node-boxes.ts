@@ -463,18 +463,50 @@ function prepareSurveyInk(image: RgbaImage): SurveyInk
 }
 
 /**
- * Surveys a figure for lettered boxes and for the thin colored pieces behind its drawing.
+ * Measures the radius of a disc from the square it was found in. A disc is a little larger
+ * than that square: the square that opened the ink does not reach into the ends of a
+ * circle's diameters.
+ *
+ * @param box - The square.
+ * @param discSize - Side of the square that discs were opened with.
+ * @returns The radius in pixels.
+ */
+function measureRadius(box: Box, discSize: number): number
+{
+    const found = Math.max(box.x1 - box.x0, box.y1 - box.y0) / 2;
+
+    return found + Math.max(0, found - Math.sqrt(Math.max(0, found * found - (discSize * discSize) / 4))) + 1;
+}
+
+/**
+ * The solid ink of a figure without its outlined bars.
+ */
+type BareInk = {
+    /**
+     * The outlined bars.
+     */
+    outlined: Array<Box>;
+
+    /**
+     * Solid ink without the bars, and without pale gray grounds where small discs are looked for.
+     */
+    bare: Uint8Array;
+};
+
+/**
+ * Finds the outlined bars of a figure, the ranges of its tips, and the solid ink without
+ * them: discs are looked for in that.
  *
  * @param image - The figure.
+ * @param ink - The figure's inks.
  * @param smallDiscs - Whether small discs are looked for in place of the usual ones.
- * @param ink - The figure's inks, where a survey before this one made them.
- * @returns The survey.
+ * @returns What was found.
  */
-function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prepareSurveyInk(image)): BoxSurvey
+function findBareInk(image: RgbaImage, ink: SurveyInk, smallDiscs: boolean): BareInk
 {
     const { width, height, data } = image;
     const count = width * height;
-    const { dark, colored, solid, plain, size, opened, darkTable, solidTable } = ink;
+    const { dark, colored, solid, plain, size } = ink;
 
     // Finds where solid ink ends above or below a point.
     function findBarEdge(x: number, y: number, way: number): number
@@ -619,6 +651,45 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
         bare[index] = plain[index] === 1 || (smallDiscs && luminance >= 200 && chroma < 12) ? 0 : solid[index];
     }
 
+    return { outlined, bare };
+}
+
+/**
+ * The boxes and discs found on a figure, before their lines are looked for.
+ */
+type FoundBoxes = {
+    /**
+     * Side of the square that discs were opened with.
+     */
+    discSize: number;
+
+    /**
+     * The boxes and the discs.
+     */
+    found: Array<LetteredBox>;
+};
+
+/**
+ * Finds the solid boxes that hold lettering and the discs of pie charts.
+ *
+ * @param image - The figure.
+ * @param ink - The figure's inks.
+ * @param smallDiscs - Whether small discs are looked for in place of the usual ones.
+ * @param bare - Solid ink without the outlined bars.
+ * @returns What was found.
+ */
+function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: boolean, bare: Uint8Array): FoundBoxes
+{
+    const { width, height, data } = image;
+    const count = width * height;
+    const { dark, colored, solid, size, opened, darkTable, solidTable } = ink;
+
+    // Whether a pixel is dark ink.
+    function isDark(x: number, y: number): boolean
+    {
+        return x >= 0 && y >= 0 && x < width && y < height && dark[y * width + x] === 1;
+    }
+
     // Small pies are looked for with a smaller square, still thicker than any line, when
     // the figure has none of the usual size (Zhang 2024: pies of 22 pixels where the
     // square for boxes is 29).
@@ -743,7 +814,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
 
         if (!cornered && wide >= discSize && wide <= 8 * size && 5 * wide >= 4 * tall && 5 * tall >= 4 * wide && area >= 0.68 * boxArea && area <= 0.93 * boxArea && tinted >= 0.3 * boxArea)
         {
-            discs.push({ box, links: [], round: true, radius: measureRadius(box) });
+            discs.push({ box, links: [], round: true, radius: measureRadius(box, discSize) });
         }
         else if (smallDiscs && wide >= discSize && wide <= 8 * size && 5 * wide >= 4 * tall && 5 * tall >= 4 * wide && area >= 0.5 * boxArea)
         {
@@ -870,7 +941,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
     // the two tips of each lost).
     for (const box of radii.length >= 5 ? doubted : [])
     {
-        const radius = measureRadius(box);
+        const radius = measureRadius(box, discSize);
         const centerX = Math.round((box.x0 + box.x1 - 1) / 2);
         const centerY = Math.round((box.y0 + box.y1 - 1) / 2);
 
@@ -1259,6 +1330,25 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
         found.push(disc);
     }
 
+    return { discSize, found };
+}
+
+/**
+ * Finds the lines and the other boxes that meet each box, and writes them to the box as
+ * its links.
+ *
+ * @param image - The figure.
+ * @param ink - The figure's inks.
+ * @param smallDiscs - Whether small discs are looked for in place of the usual ones.
+ * @param discSize - Side of the square that discs were opened with.
+ * @param found - The boxes and the discs; their links are filled in place.
+ * @returns The breadth of each line that was met.
+ */
+function findBoxLinks(image: RgbaImage, ink: SurveyInk, smallDiscs: boolean, discSize: number, found: Array<LetteredBox>): Array<number>
+{
+    const { width, height, data } = image;
+    const { dark, colored, solid, size } = ink;
+
     // The lines that meet each box: dark ink just outside an edge that goes on away from it.
     function isDark(x: number, y: number): boolean
     {
@@ -1370,15 +1460,6 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
         }
     }
 
-    // A disc is a little larger than the square it was found in: the square that opened
-    // the ink does not reach into the ends of a circle's diameters.
-    function measureRadius(box: Box): number
-    {
-        const found = Math.max(box.x1 - box.x0, box.y1 - box.y0) / 2;
-
-        return found + Math.max(0, found - Math.sqrt(Math.max(0, found * found - (discSize * discSize) / 4))) + 1;
-    }
-
     // The lines that meet a disc are looked for around its rim, not its square: the
     // corners of the square hold the lines of whatever stands beside it. A line shows as a
     // short run of dark ink just off the rim that is still there a little further out. It
@@ -1389,7 +1470,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
         const { box } = lettered;
         const centerX = (box.x0 + box.x1 - 1) / 2;
         const centerY = (box.y0 + box.y1 - 1) / 2;
-        const radius = lettered.radius ?? measureRadius(box);
+        const radius = lettered.radius ?? measureRadius(box, discSize);
         const steps = Math.max(16, Math.round(2 * Math.PI * (radius + 3)));
         const near = new Uint8Array(steps);
         const far = new Uint8Array(steps);
@@ -1679,7 +1760,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
         const { box } = lettered;
         const centerX = (box.x0 + box.x1 - 1) / 2;
         const centerY = (box.y0 + box.y1 - 1) / 2;
-        const radius = lettered.radius ?? measureRadius(box);
+        const radius = lettered.radius ?? measureRadius(box, discSize);
         const steps = Math.max(16, Math.round(2 * Math.PI * (radius + 10)));
         const reach = Math.round(1.2 * radius);
         const span = 2 * reach + 1;
@@ -1901,7 +1982,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
         const { box } = lettered;
         const centerX = (box.x0 + box.x1 - 1) / 2;
         const centerY = (box.y0 + box.y1 - 1) / 2;
-        const radius = lettered.radius ?? measureRadius(box);
+        const radius = lettered.radius ?? measureRadius(box, discSize);
         const margin = 6;
         const left = Math.max(0, box.x0 - margin);
         const top = Math.max(0, box.y0 - margin);
@@ -2062,7 +2143,7 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
 
                 // Straight on from the rim, to where the ink ends or turns.
                 const way = link.side === "top" ? -1 : 1;
-                const most = 4 * (lettered.radius ?? measureRadius(lettered.box));
+                const most = 4 * (lettered.radius ?? measureRadius(lettered.box, discSize));
                 let run = 0;
                 let gap = 0;
 
@@ -2465,6 +2546,26 @@ function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prep
             }
         }
     }
+
+    return breadths;
+}
+
+/**
+ * Surveys a figure for lettered boxes and for the thin colored pieces behind its drawing.
+ *
+ * @param image - The figure.
+ * @param smallDiscs - Whether small discs are looked for in place of the usual ones.
+ * @param ink - The figure's inks, where a survey before this one made them.
+ * @returns The survey.
+ */
+function surveyBoxes(image: RgbaImage, smallDiscs = false, ink: SurveyInk = prepareSurveyInk(image)): BoxSurvey
+{
+    const { width, height, data } = image;
+    const count = width * height;
+    const { colored, plain, opened } = ink;
+    const { outlined, bare } = findBareInk(image, ink, smallDiscs);
+    const { discSize, found } = findBoxesAndDiscs(image, ink, smallDiscs, bare);
+    const breadths = findBoxLinks(image, ink, smallDiscs, discSize, found);
 
     // The colored pieces too thin to be boxes, where their color is plain: the fringe of a
     // black line is gray.
