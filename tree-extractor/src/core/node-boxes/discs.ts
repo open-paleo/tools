@@ -36,62 +36,45 @@ function compareRims(first: Array<number>, second: Array<number>): number
 }
 
 /**
- * Finds the solid boxes that hold lettering and the discs of pie charts.
+ * The pieces of solid ink that are discs, or may hold some.
+ */
+type DiscCandidates = {
+    /**
+     * The discs: pies that stand alone.
+     */
+    discs: Array<LetteredBox>;
+
+    /**
+     * Pieces that may be several pies run together.
+     */
+    clumps: Array<Box>;
+
+    /**
+     * Pieces of a disc's size that failed the tests of a disc by their shape.
+     */
+    doubted: Array<Box>;
+
+    /**
+     * Pieces that may hold a pie run together with bars.
+     */
+    sprawls: Array<Box>;
+};
+
+/**
+ * Sorts the pieces of the opened ink into discs and the pieces that may hold some.
  *
  * @param image - The figure.
  * @param ink - The figure's inks.
+ * @param round - The solid ink opened with the square for discs.
+ * @param discSize - Side of that square.
  * @param smallDiscs - Whether small discs are looked for in place of the usual ones.
- * @param bare - Solid ink without the outlined bars.
- * @returns What was found.
+ * @returns The discs and the other pieces.
  */
-export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: boolean, bare: Uint8Array): FoundBoxes
+function findDiscCandidates(image: RgbaImage, ink: SurveyInk, round: Uint8Array, discSize: number, smallDiscs: boolean): DiscCandidates
 {
     const { width, height, data } = image;
     const count = width * height;
-    const { dark, colored, solid, size, opened, darkTable, solidTable } = ink;
-
-    // Whether a pixel is dark ink.
-    function isDark(x: number, y: number): boolean
-    {
-        return x >= 0 && y >= 0 && x < width && y < height && dark[y * width + x] === 1;
-    }
-
-    // Small pies are looked for with a smaller square, still thicker than any line, when
-    // the figure has none of the usual size (Zhang 2024: pies of 22 pixels where the
-    // square for boxes is 29).
-    const discSize = smallDiscs ? Math.max(8, Math.round(size / 2.5)) : size;
-    const round = openMask(bare, width, height, discSize);
-    const labels = new Uint8Array(count);
-    const found = new Array<LetteredBox>();
-
-    // Solid to its corners, lettered, and no taller than a few letters: a picture or a band
-    // of the ground is larger, and a plain bar holds nothing. A long bar holds one letter,
-    // so the least lettering is a count, not a share.
-    function addBox(box: Box): void
-    {
-        const boxArea = (box.x1 - box.x0) * (box.y1 - box.y0);
-        const lettering = sumOver(darkTable, width, height, box.x0, box.y0, box.x1, box.y1);
-        const filled = sumOver(solidTable, width, height, box.x0, box.y0, box.x1, box.y1);
-        const tall = box.y1 - box.y0;
-        const wide = box.x1 - box.x0;
-
-        // A sector of a pie is a solid piece of one color too, and no box.
-        let sector = false;
-
-        for (const disc of discs)
-        {
-            const overlapX = Math.min(disc.box.x1, box.x1) - Math.max(disc.box.x0, box.x0);
-            const overlapY = Math.min(disc.box.y1, box.y1) - Math.max(disc.box.y0, box.y0);
-
-            sector = sector || (overlapX > 0 && overlapY > 0 && 2 * overlapX * overlapY >= boxArea);
-        }
-
-        if (!sector && tall >= size && wide >= size && tall <= 6 * size && filled >= 0.9 * boxArea && lettering >= 0.05 * size * size && lettering <= 0.45 * boxArea)
-        {
-            found.push({ box, links: [] });
-        }
-    }
-
+    const { solid, size } = ink;
     const stack = new Array<number>();
 
     // The discs: a pie chart set on a node, in several colors, about as tall as wide and
@@ -202,128 +185,202 @@ export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: 
         }
     }
 
-    // Pies that touch or overlap are one piece of ink and no circle. Such a piece is taken
-    // apart at the middles of its discs: the places where the largest square fits around a
-    // point, which in a disc is its center. Each gives a disc of the radius that square
-    // has inside it, and the next is looked for clear of those found.
-    const opening = sumMask(round, width, height);
+    return { discs, clumps, doubted, sprawls };
+}
 
-    function measureSquareAt(x: number, y: number, most: number): number
+/**
+ * What the search for pies inside larger pieces of ink measures with.
+ */
+type DiscMeasures = {
+    /**
+     * Width of the figure.
+     */
+    width: number;
+
+    /**
+     * Height of the figure.
+     */
+    height: number;
+
+    /**
+     * Dark pixels: lines and lettering.
+     */
+    dark: Uint8Array;
+
+    /**
+     * Side of the square that boxes are opened with.
+     */
+    size: number;
+
+    /**
+     * The solid ink opened with the square for discs.
+     */
+    round: Uint8Array;
+
+    /**
+     * Sums over the opened ink.
+     */
+    opening: Int32Array;
+
+    /**
+     * The radii of the pies found whole.
+     */
+    radii: Array<number>;
+
+    /**
+     * The diameter of the widest of them.
+     */
+    widest: number;
+
+    /**
+     * The radius of the smallest of them.
+     */
+    slightest: number;
+
+    /**
+     * Whether small discs are looked for in place of the usual ones.
+     */
+    smallDiscs: boolean;
+};
+
+/**
+ * Bearings of the compass that a rim is counted on.
+ */
+const bearings = 72;
+
+/**
+ * Measures the largest square of opened ink that fits around a point.
+ *
+ * @param measures - The measures of the search.
+ * @param x - Column.
+ * @param y - Row.
+ * @param most - The largest half side to try.
+ * @returns Half the side of the square.
+ */
+function measureSquareAt(measures: DiscMeasures, x: number, y: number, most: number): number
+{
+    const { width, height, opening } = measures;
+
+    let fits = 0;
+    let fails = most + 1;
+
+    while (fails - fits > 1)
     {
-        let fits = 0;
-        let fails = most + 1;
+        const half = Math.floor((fits + fails) / 2);
 
-        while (fails - fits > 1)
+        if (sumOver(opening, width, height, x - half, y - half, x + half + 1, y + half + 1) === (2 * half + 1) * (2 * half + 1))
         {
-            const half = Math.floor((fits + fails) / 2);
-
-            if (sumOver(opening, width, height, x - half, y - half, x + half + 1, y + half + 1) === (2 * half + 1) * (2 * half + 1))
-            {
-                fits = half;
-            }
-            else
-            {
-                fails = half;
-            }
+            fits = half;
         }
-
-        return fits;
-    }
-
-    function fitsDisc(centerX: number, centerY: number, radius: number): boolean
-    {
-        let inside = 0;
-        let filled = 0;
-
-        for (let y = centerY - radius; y <= centerY + radius; y += 2)
+        else
         {
-            for (let x = centerX - radius; x <= centerX + radius; x += 2)
-            {
-                if ((x - centerX) * (x - centerX) + (y - centerY) * (y - centerY) <= radius * radius)
-                {
-                    inside++;
-                    filled += x >= 0 && y >= 0 && x < width && y < height ? round[y * width + x] : 0;
-                }
-            }
-        }
-
-        return filled >= 0.95 * inside;
-    }
-
-    // Only on a figure that has pies standing alone, five or more, and only into discs of
-    // the sizes those have: any thick piece of ink has places where a square fits, and
-    // taken apart without this, a figure of range bars gave 204 discs (Maidment 2020).
-    const radii = new Array<number>();
-    let widest = 0;
-
-    for (const disc of discs)
-    {
-        radii.push(disc.radius as number);
-        widest = Math.max(widest, 2 * (disc.radius as number));
-    }
-
-    function isKnownRadius(radius: number): boolean
-    {
-        for (const known of radii)
-        {
-            if (Math.abs(known - radius) <= 0.12 * known)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // Counts the bearings around a point, of 72, on which dark ink lies at a radius: the
-    // outline of a pie centered there.
-    const bearings = 72;
-
-    function countRimAt(x: number, y: number, radius: number): number
-    {
-        let met = 0;
-
-        for (let bearing = 0; bearing < bearings; bearing++)
-        {
-            const angle = (2 * Math.PI * bearing) / bearings;
-            let dark = false;
-
-            for (let offset = -3; offset <= 1 && !dark; offset++)
-            {
-                dark = isDark(Math.round(x + (radius + offset) * Math.cos(angle)), Math.round(y + (radius + offset) * Math.sin(angle)));
-            }
-
-            met += dark ? 1 : 0;
-        }
-
-        return met;
-    }
-
-    // A small pie may fail the tests of a disc by its shape alone: a dark sector cut out of
-    // it, or the corners that a disc of a dozen pixels fills when opened. Its outline is a
-    // ring all the same. A piece of a disc's size and proportions, of the size of the pies
-    // found, with dark ink at its own radius on seven tenths of the compass, is a pie
-    // (Zhang 2024, the small pies at the nodes of its sister pairs, none of them found and
-    // the two tips of each lost).
-    for (const box of radii.length >= 5 ? doubted : [])
-    {
-        const radius = measureRadius(box, discSize);
-        const centerX = Math.round((box.x0 + box.x1 - 1) / 2);
-        const centerY = Math.round((box.y0 + box.y1 - 1) / 2);
-
-        if (isKnownRadius(radius) && 10 * countRimAt(centerX, centerY, radius) >= 7 * bearings)
-        {
-            discs.push({ box, links: [], round: true, radius });
+            fails = half;
         }
     }
 
-    // The radius of the smallest pie found whole.
-    let slightest = Infinity;
+    return fits;
+}
 
-    for (const radius of radii)
+/**
+ * Whether a disc lies in the opened ink: ninety-five hundredths of it filled.
+ *
+ * @param measures - The measures of the search.
+ * @param centerX - Column of its center.
+ * @param centerY - Row of its center.
+ * @param radius - Its radius.
+ * @returns True when it does.
+ */
+function fitsDisc(measures: DiscMeasures, centerX: number, centerY: number, radius: number): boolean
+{
+    const { width, height, round } = measures;
+
+    let inside = 0;
+    let filled = 0;
+
+    for (let y = centerY - radius; y <= centerY + radius; y += 2)
     {
-        slightest = Math.min(slightest, radius);
+        for (let x = centerX - radius; x <= centerX + radius; x += 2)
+        {
+            if ((x - centerX) * (x - centerX) + (y - centerY) * (y - centerY) <= radius * radius)
+            {
+                inside++;
+                filled += x >= 0 && y >= 0 && x < width && y < height ? round[y * width + x] : 0;
+            }
+        }
     }
+
+    return filled >= 0.95 * inside;
+}
+
+/**
+ * Whether a radius is that of a pie found whole, to within 12 hundredths.
+ *
+ * @param radii - The radii of the pies found whole.
+ * @param radius - The radius.
+ * @returns True when it is.
+ */
+function isKnownRadius(radii: Array<number>, radius: number): boolean
+{
+    for (const known of radii)
+    {
+        if (Math.abs(known - radius) <= 0.12 * known)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Counts the bearings around a point, of 72, on which dark ink lies at a radius: the
+ * outline of a pie centered there.
+ *
+ * @param measures - The measures of the search.
+ * @param x - Column.
+ * @param y - Row.
+ * @param radius - The radius.
+ * @returns The count.
+ */
+function countRimAt(measures: DiscMeasures, x: number, y: number, radius: number): number
+{
+    const { width, height, dark } = measures;
+
+    // Whether a pixel is dark ink.
+    function isDark(x: number, y: number): boolean
+    {
+        return x >= 0 && y >= 0 && x < width && y < height && dark[y * width + x] === 1;
+    }
+
+    let met = 0;
+
+    for (let bearing = 0; bearing < bearings; bearing++)
+    {
+        const angle = (2 * Math.PI * bearing) / bearings;
+        let dark = false;
+
+        for (let offset = -3; offset <= 1 && !dark; offset++)
+        {
+            dark = isDark(Math.round(x + (radius + offset) * Math.cos(angle)), Math.round(y + (radius + offset) * Math.sin(angle)));
+        }
+
+        met += dark ? 1 : 0;
+    }
+
+    return met;
+}
+
+/**
+ * Takes clumps of pies apart into their discs, and hands those it cannot to the sprawls.
+ *
+ * @param measures - The measures of the search.
+ * @param discs - The discs; those found are added.
+ * @param clumps - The clumps.
+ * @param sprawls - The sprawls; clumps that are none of pies are added.
+ */
+function splitClumps(measures: DiscMeasures, discs: Array<LetteredBox>, clumps: Array<Box>, sprawls: Array<Box>): void
+{
+    const { width, size, round, radii, widest, slightest, smallDiscs } = measures;
 
     for (const clump of radii.length >= 5 && !smallDiscs ? clumps : [])
     {
@@ -352,7 +409,7 @@ export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: 
             {
                 if (round[y * width + x] === 1)
                 {
-                    const half = measureSquareAt(x, y, most);
+                    const half = measureSquareAt(measures, x, y, most);
 
                     if (2 * half + 1 >= size)
                     {
@@ -386,7 +443,7 @@ export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: 
                 taken = taken || (x - partX) * (x - partX) + (y - partY) * (y - partY) < apart * apart;
             }
 
-            if (!taken && isKnownRadius(radius + 3) && fitsDisc(x, y, radius - 2))
+            if (!taken && isKnownRadius(radii, radius + 3) && fitsDisc(measures, x, y, radius - 2))
             {
                 parts.push({ box: { x0: x - radius, y0: y - radius, x1: x + radius + 1, y1: y + radius + 1 }, links: [], round: true, radius: radius + 3 });
             }
@@ -402,7 +459,7 @@ export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: 
         const typical = known[Math.floor(known.length / 2)];
         function countRim(x: number, y: number): number
         {
-            return countRimAt(x, y, typical);
+            return countRimAt(measures, x, y, typical);
         }
 
         if (parts.length < 2 || chained)
@@ -566,6 +623,18 @@ export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: 
             sprawls.push(clump);
         }
     }
+}
+
+/**
+ * Finds the pies that are run together with bars.
+ *
+ * @param measures - The measures of the search.
+ * @param discs - The discs; those found are added.
+ * @param sprawls - The pieces to look through.
+ */
+function findDiscsInSprawls(measures: DiscMeasures, discs: Array<LetteredBox>, sprawls: Array<Box>): void
+{
+    const { width, round, radii, slightest, smallDiscs } = measures;
 
     // A pie run together with bars, the pale bar of its node's age behind it or the bars
     // of tips beside it, is no piece of its own and no clump of pies. It is whole all the
@@ -589,12 +658,12 @@ export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: 
         {
             for (let x = sprawl.x0; x < sprawl.x1; x += 2)
             {
-                if (round[y * width + x] === 0 || measureSquareAt(x, y, least) < least)
+                if (round[y * width + x] === 0 || measureSquareAt(measures, x, y, least) < least)
                 {
                     continue;
                 }
 
-                const met = countRimAt(x, y, typical);
+                const met = countRimAt(measures, x, y, typical);
 
                 if (4 * met >= 3 * bearings)
                 {
@@ -625,6 +694,53 @@ export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: 
             }
         }
     }
+}
+
+/**
+ * Finds the solid boxes of one color that hold lettering.
+ *
+ * @param image - The figure.
+ * @param ink - The figure's inks.
+ * @param discs - The discs; a sector of one is no box.
+ * @returns The boxes.
+ */
+function findSolidBoxes(image: RgbaImage, ink: SurveyInk, discs: Array<LetteredBox>): Array<LetteredBox>
+{
+    const { width, height, data } = image;
+    const count = width * height;
+    const { colored, size, opened, darkTable, solidTable } = ink;
+    const labels = new Uint8Array(count);
+    const found = new Array<LetteredBox>();
+
+    // Solid to its corners, lettered, and no taller than a few letters: a picture or a band
+    // of the ground is larger, and a plain bar holds nothing. A long bar holds one letter,
+    // so the least lettering is a count, not a share.
+    function addBox(box: Box): void
+    {
+        const boxArea = (box.x1 - box.x0) * (box.y1 - box.y0);
+        const lettering = sumOver(darkTable, width, height, box.x0, box.y0, box.x1, box.y1);
+        const filled = sumOver(solidTable, width, height, box.x0, box.y0, box.x1, box.y1);
+        const tall = box.y1 - box.y0;
+        const wide = box.x1 - box.x0;
+
+        // A sector of a pie is a solid piece of one color too, and no box.
+        let sector = false;
+
+        for (const disc of discs)
+        {
+            const overlapX = Math.min(disc.box.x1, box.x1) - Math.max(disc.box.x0, box.x0);
+            const overlapY = Math.min(disc.box.y1, box.y1) - Math.max(disc.box.y0, box.y0);
+
+            sector = sector || (overlapX > 0 && overlapY > 0 && 2 * overlapX * overlapY >= boxArea);
+        }
+
+        if (!sector && tall >= size && wide >= size && tall <= 6 * size && filled >= 0.9 * boxArea && lettering >= 0.05 * size * size && lettering <= 0.45 * boxArea)
+        {
+            found.push({ box, links: [] });
+        }
+    }
+
+    const stack = new Array<number>();
 
     for (let start = 0; start < count; start++)
     {
@@ -690,6 +806,81 @@ export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: 
             }
         }
     }
+
+    return found;
+}
+
+/**
+ * Finds the solid boxes that hold lettering and the discs of pie charts.
+ *
+ * @param image - The figure.
+ * @param ink - The figure's inks.
+ * @param smallDiscs - Whether small discs are looked for in place of the usual ones.
+ * @param bare - Solid ink without the outlined bars.
+ * @returns What was found.
+ */
+export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: boolean, bare: Uint8Array): FoundBoxes
+{
+    const { width, height } = image;
+    const { dark, size } = ink;
+
+    // Small pies are looked for with a smaller square, still thicker than any line, when
+    // the figure has none of the usual size (Zhang 2024: pies of 22 pixels where the
+    // square for boxes is 29).
+    const discSize = smallDiscs ? Math.max(8, Math.round(size / 2.5)) : size;
+    const round = openMask(bare, width, height, discSize);
+    const { discs, clumps, doubted, sprawls } = findDiscCandidates(image, ink, round, discSize, smallDiscs);
+
+    // Pies that touch or overlap are one piece of ink and no circle. Such a piece is taken
+    // apart at the middles of its discs: the places where the largest square fits around a
+    // point, which in a disc is its center. Each gives a disc of the radius that square
+    // has inside it, and the next is looked for clear of those found.
+    const opening = sumMask(round, width, height);
+
+    // Only on a figure that has pies standing alone, five or more, and only into discs of
+    // the sizes those have: any thick piece of ink has places where a square fits, and
+    // taken apart without this, a figure of range bars gave 204 discs (Maidment 2020).
+    const radii = new Array<number>();
+    let widest = 0;
+
+    for (const disc of discs)
+    {
+        radii.push(disc.radius as number);
+        widest = Math.max(widest, 2 * (disc.radius as number));
+    }
+
+    // The radius of the smallest pie found whole.
+    let slightest = Infinity;
+
+    for (const radius of radii)
+    {
+        slightest = Math.min(slightest, radius);
+    }
+
+    const measures: DiscMeasures = { width, height, dark, size, round, opening, radii, widest, slightest, smallDiscs };
+
+    // A small pie may fail the tests of a disc by its shape alone: a dark sector cut out of
+    // it, or the corners that a disc of a dozen pixels fills when opened. Its outline is a
+    // ring all the same. A piece of a disc's size and proportions, of the size of the pies
+    // found, with dark ink at its own radius on seven tenths of the compass, is a pie
+    // (Zhang 2024, the small pies at the nodes of its sister pairs, none of them found and
+    // the two tips of each lost).
+    for (const box of radii.length >= 5 ? doubted : [])
+    {
+        const radius = measureRadius(box, discSize);
+        const centerX = Math.round((box.x0 + box.x1 - 1) / 2);
+        const centerY = Math.round((box.y0 + box.y1 - 1) / 2);
+
+        if (isKnownRadius(radii, radius) && 10 * countRimAt(measures, centerX, centerY, radius) >= 7 * bearings)
+        {
+            discs.push({ box, links: [], round: true, radius });
+        }
+    }
+
+    splitClumps(measures, discs, clumps, sprawls);
+    findDiscsInSprawls(measures, discs, sprawls);
+
+    const found = findSolidBoxes(image, ink, discs);
 
     for (const disc of discs)
     {
