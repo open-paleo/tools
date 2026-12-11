@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { RgbaImage } from "../src/core/types.ts";
-import { resolveNodeBoxes } from "../src/core/node-boxes.ts";
+import { resolveNodeBoxes } from "../src/core/node-boxes/resolve.ts";
 
 /**
  * A white image.

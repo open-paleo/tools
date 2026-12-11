@@ -12,7 +12,7 @@ import { drawOutlinedBranches } from "../outlined.ts";
 import { drawSquareMarkers } from "../tip-squares.ts";
 import { eraseScaleRules } from "../rules.ts";
 import { flattenWedges } from "../wedges.ts";
-import { resolveNodeBoxes } from "../node-boxes.ts";
+import { resolveNodeBoxes } from "../node-boxes/resolve.ts";
 import { blankPictures, blankRenders, clearDarkGrounds, eraseTinyLettering, removeBranchMarks, flattenFlatGrounds, flattenGrayBands, invertDarkLabels, liftColoredGround } from "../grounds.ts";
 import { clampBox, cropImage } from "../geometry.ts";
 import { measureTypeHeight } from "../masks.ts";
@@ -21,7 +21,7 @@ import { describeOrientation } from "../quality.ts";
 import type { ExtractOptions, Parameters, StepRecorder } from "../parameters.ts";
 import type { OrientationFind } from "../orientation.ts";
 import type { GroundResult } from "../grounds.ts";
-import type { NodeBoxResult } from "../node-boxes.ts";
+import type { NodeBoxResult } from "../node-boxes/resolve.ts";
 import type { SquareMarkerResult } from "../tip-squares.ts";
 import type { DashedLineResult } from "../dots.ts";
 
