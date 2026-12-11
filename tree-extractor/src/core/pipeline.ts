@@ -3,26 +3,19 @@
  * engine, so it runs in Node and in the browser alike.
  */
 
-import type { Box, ExtractionDocument, Mask, Orientation, QcIssue, RgbaImage, Segment, TextLine, Tip, TreeNode } from "./types.ts";
-import { applyProfileOverrides, createEmptyProfile, measureProfile, measureTextMarks } from "./profile.ts";
-import { checkTipAlignment, recoverAlignedTips } from "./alignment.ts";
-import { dropLooseTips, pruneDecorations } from "./decorations.ts";
-import { assignPixelLengths, chooseRoot, pruneDegenerateNodes, refreshDisconnectedIssues } from "./tree.ts";
+import type { Box, ExtractionDocument, Mask, Orientation, QcIssue, RgbaImage, Segment, TextLine, TreeNode } from "./types.ts";
+import { createEmptyProfile } from "./profile.ts";
 import { detectOrientation } from "./orientation.ts";
 import { detectSlantedLabels } from "./slant.ts";
 import { traceSlantedTree } from "./slanted.ts";
 import type { SlantedLabels } from "./slant.ts";
 import type { OrientationFind } from "./orientation.ts";
-import { assignAges, calibrateAxis } from "./timescale.ts";
 import type { ChartStripFind } from "./markers.ts";
 import { findBranchMarks, findMarkChains, extendTipsThroughMarkers, findFatShapes, findNodeDiscs, joinThroughNumbers, keepSmallShapes, measureInkShare, paintCrosses, removeChartLines, removeChartStrips, removeFrameSegments } from "./markers.ts";
-import { compareNumbers, createDarkMask, dilate, estimateLineThickness, paintMask, rotateRgbaQuarter, subtractMask, unionMask, findConnectedComponents, reduceRgba, enlargeRgba, transposeMask } from "./raster.ts";
+import { compareNumbers, createDarkMask, dilate, estimateLineThickness, rotateRgbaQuarter, subtractMask, unionMask, findConnectedComponents, reduceRgba, enlargeRgba, transposeMask } from "./raster.ts";
 import { detectTextLines } from "./text-lines.ts";
 import { dropCrossedRules, drawHollowBars, mergeHollowBars, dropCrossingStrokes, dropInsets, partAtCrossings, squareRoundedCorners, extractSegments, findMarkerStubs, findShortConnectors, splitJoggedVerticals, trimBranchesAtCorners, findBarBranches, drawRingNodes, dropRimSegments } from "./segments.ts";
 import { traceRectangularTree } from "./tracer.ts";
-import { assignLabels, joinNamesUnderAges, pairCenteredNames, pairShortNames, readLabels, restoreCladeNames } from "./labels.ts";
-import { assignBoxedNames } from "./clade-boxes.ts";
-import { assessReading } from "./assess.ts";
 import { eraseDottedLines, fillHatchedBars, joinDashedLines, joinDashedNests } from "./dots.ts";
 import { eraseHatchedBand } from "./hatching.ts";
 import { drawOutlinedBranches } from "./outlined.ts";
@@ -30,27 +23,20 @@ import { drawSquareMarkers } from "./tip-squares.ts";
 import { eraseScaleRules } from "./rules.ts";
 import { flattenWedges } from "./wedges.ts";
 import { resolveNodeBoxes } from "./node-boxes.ts";
-import { carryTipsThroughBars, recoverRoundedEndTips } from "./tips/bar-tips.ts";
-import { joinFrameEdgeTips, joinLooseSisterTips, recoverDiscTips, recoverMiddleTips } from "./tips/node-tips.ts";
-import { recoverSisterStubTips, recoverStubTips } from "./tips/stub-tips.ts";
-import { cutRowsAtOwnBranches, cutRowsPastBlocks, partTallRowsAtTips } from "./tips/tip-rows.ts";
-import { splitLadderNodes } from "./ladders.ts";
-import { pairLevelNames, pairStackedNames } from "./level-names.ts";
-import { joinInterruptedBranches, joinWrappedBranches, recoverElbowTips } from "./elbows.ts";
 import { blankPictures, blankRenders, clearDarkGrounds, eraseTinyLettering, removeBranchMarks, flattenFlatGrounds, flattenGrayBands, invertDarkLabels, liftColoredGround } from "./grounds.ts";
 import { straightenForks } from "./forks.ts";
-import { resolveStaircases } from "./staircase.ts";
-import { clampBox, cropImage, rotateBox, scaleDocument, translateDocument } from "./geometry.ts";
-import { createId, sortChildren } from "./edit.ts";
+import { clampBox, cropImage, rotateBox, scaleDocument } from "./geometry.ts";
 import type { ExtractOptions } from "./parameters.ts";
 import { defaultParameters } from "./parameters.ts";
 import { prepareMasks, keepInkInBoxes, measureTypeHeight, blankMaskAreas, measureLongestColumnRun, countBroadRows, clearShapesInSlantedRows, keepShapesBeyond } from "./masks.ts";
 import { adaptInkThresholds, isDrawnOnDark, blankAreas, invertImage } from "./figure-image.ts";
 import { cutRowAtUpright, splitRowsAtLines, shrinkToLetters, climbsAcross } from "./rows/row-lines.ts";
-import { removeDebrisTips, removeNumericDebrisTips } from "./tips/debris-tips.ts";
-import { dropTipsBehindLine, dropAxisTips } from "./tips/axis-tips.ts";
-import { assignLeftoverNames } from "./tips/leftover-names.ts";
-import { runQualityChecks, describeOrientation } from "./quality.ts";
+import { describeOrientation } from "./quality.ts";
+import type { TracedFigure } from "./stages/traced-figure.ts";
+import { repairTrace } from "./stages/repair-trace.ts";
+import { nameTips } from "./stages/name-tips.ts";
+import { measureFigure } from "./stages/measure-figure.ts";
+import { readNames } from "./stages/read-names.ts";
 
 /**
  * Finds the stretches of line ink that continue a horizontal segment beyond either end without
@@ -1412,459 +1398,12 @@ async function extractTreeOnce(givenImage: RgbaImage, options: Partial<ExtractOp
         }
     }
 
-    // A junction the trace found nothing beyond, or one whose other children were lost, is
-    // no split; it goes before the labels, so a tip never hangs from an empty node.
-    const dissolved = pruneDegenerateNodes(document);
-
-    if (dissolved > 0)
-    {
-        document.qc.push({ severity: "info", code: "degenerate-node-dissolved", message: `${dissolved} node(s) with fewer than two children were dissolved`, subject: null });
-    }
-
-    // A node whose vertical is several close verticals read as one is taken apart again.
-    if (slantedTrace === null)
-    {
-        document.qc.push(...resolveStaircases(document, createDarkMask(image, parameters.lineThreshold, true, parameters.maxChroma), thickness));
-    }
-
-    // A tip that ends on the line of a sister node, a connector's length from its parent,
-    // is that node's stem read twice: on a ladder of nodes a few pixels apart the next node
-    // is joined to its parent by the short connector between their lines, and the same
-    // few pixels, traced as a branch, end on the node's line as a tip with the node beside
-    // it. The name printed there belongs to a tip of that node, so the tip is handed to
-    // the node: left with its parent it sat one node too high (Boyd 2015, Callovosaurus).
-    if (slantedTrace === null)
-    {
-        for (const tip of document.tips)
-        {
-            let parent: TreeNode | null = null;
-            let sister: TreeNode | null = null;
-
-            for (const node of document.nodes)
-            {
-                parent = node.id === tip.parent ? node : parent;
-            }
-
-            for (const node of document.nodes)
-            {
-                if (parent !== null && node.parent === parent.id && tip.x - parent.x <= 2 * glyphHeight && Math.abs(tip.x - node.x) <= thickness + 2 && tip.y >= node.y0 - thickness && tip.y <= node.y1 + thickness)
-                {
-                    sister = node;
-                }
-            }
-
-            if (parent === null || sister === null)
-            {
-                continue;
-            }
-
-            parent.children.splice(parent.children.indexOf(tip.id), 1);
-            sister.children.push(tip.id);
-            tip.parent = sister.id;
-            sortChildren(document, sister);
-        }
-    }
-
-    // A branch that runs through a line of another piece of the drawing, the frame of a
-    // chart beside the tree, ends for the tracer on that line, and the few pixels of it
-    // beyond are a tip of the frame's piece. The tip is the branch's own: it is handed to
-    // the node the branch left, where the two are on one level, the tip's stub is short,
-    // the branch is long, the two nodes are of different pieces and nothing else leaves
-    // that node there (Pol 2020, Jobaria, whose bar ends ten pixels past the right edge of
-    // the plot).
-    if (slantedTrace === null)
-    {
-        function findPieceRoot(node: TreeNode): TreeNode
-        {
-            let top = node;
-            let climbing = true;
-
-            while (climbing)
-            {
-                climbing = false;
-
-                for (const other of document.nodes)
-                {
-                    if (other.id === top.parent)
-                    {
-                        top = other;
-                        climbing = true;
-                    }
-                }
-            }
-
-            return top;
-        }
-
-        for (const tip of document.tips)
-        {
-            let frame: TreeNode | null = null;
-
-            for (const node of document.nodes)
-            {
-                frame = node.id === tip.parent ? node : frame;
-            }
-
-            // With a name beside its end: a row that begins within two glyphs of it, at its
-            // height. An end past a frame with nothing by it is a mark of the frame's.
-            let named = false;
-
-            for (const row of document.textLines)
-            {
-                named = named || (row.frame === undefined && row.glyphCount >= 4 && row.box.x0 >= tip.x - 2 && row.box.x0 <= tip.x + 2 * glyphHeight && row.box.y0 <= tip.y && row.box.y1 >= tip.y);
-            }
-
-            if (frame === null || !named || tip.x - frame.x > 3 * glyphHeight || tip.x < frame.x)
-            {
-                continue;
-            }
-
-            let source: TreeNode | null = null;
-
-            for (const horizontal of horizontals)
-            {
-                const { box } = horizontal;
-                const level = (box.y0 + box.y1) / 2;
-
-                // The branch reaches the frame's line, or runs on through it to the tip,
-                // from six glyphs before it or more.
-                if (Math.abs(level - tip.y) > thickness + 1 || box.x1 < frame.x - thickness - 2 || frame.x - box.x0 < 6 * glyphHeight)
-                {
-                    continue;
-                }
-
-                // It left the nearest node whose line it starts at or crosses: a stem
-                // that arrives at a node's middle and a branch that leaves there are one
-                // run of ink.
-                for (const node of document.nodes)
-                {
-                    if (node !== frame && node.x >= box.x0 - thickness - 2 && node.x <= frame.x - 6 * glyphHeight && level >= node.y0 - thickness && level <= node.y1 + thickness && (source === null || node.x > source.x))
-                    {
-                        source = node;
-                    }
-                }
-            }
-
-            if (source === null || findPieceRoot(source) === findPieceRoot(frame))
-            {
-                continue;
-            }
-
-            let taken = false;
-
-            for (const other of document.tips)
-            {
-                taken = taken || (other.parent === source.id && Math.abs(other.y - tip.y) <= thickness + 2);
-            }
-
-            for (const other of document.nodes)
-            {
-                taken = taken || (other.parent === source.id && Math.abs((other.attachY ?? (other.y0 + other.y1) / 2) - tip.y) <= thickness + 2);
-            }
-
-            if (taken)
-            {
-                continue;
-            }
-
-            frame.children.splice(frame.children.indexOf(tip.id), 1);
-            source.children.push(tip.id);
-            tip.parent = source.id;
-            sortChildren(document, source);
-        }
-    }
-
-    // A tree whose root line is the frame of the figure: the line along the image's edge
-    // spans the figure and is dropped as a frame, and a branch that leaves it beside the
-    // tree's own stem has nothing to hang from. Where the root's stem and one other
-    // branch both begin on a line of ink at the left edge that runs from the one to the
-    // other, that stretch of the line is the root, with the branch's end as a tip (Pol
-    // 2020, Plateosaurus, sister to all the rest).
-    if (slantedTrace === null && document.root !== null)
-    {
-        let root: TreeNode | null = null;
-
-        for (const node of document.nodes)
-        {
-            root = node.id === document.root ? node : root;
-        }
-
-        const margin = Math.max(4, Math.round(0.02 * image.width));
-        let stem: Box | null = null;
-        const loose = new Array<Box>();
-
-        for (const horizontal of horizontals)
-        {
-            const { box } = horizontal;
-            const level = (box.y0 + box.y1) / 2;
-
-            if (root === null || box.x0 > margin)
-            {
-                continue;
-            }
-
-            if (Math.abs(box.x1 - root.x) <= thickness + 2 && level >= root.y0 - thickness && level <= root.y1 + thickness)
-            {
-                stem = box;
-                continue;
-            }
-
-            // The branch begins left of the root node's own line, be it by a pixel or two:
-            // one that begins at that line is the node's (Carr 2010, whose root stands
-            // fifteen pixels in, with a long branch of its own).
-            if (box.x0 > root.x - thickness / 2 - 2)
-            {
-                continue;
-            }
-
-            let ended = false;
-
-            for (const tip of document.tips)
-            {
-                ended = ended || (Math.abs(tip.x - box.x1) <= thickness + 2 && Math.abs(tip.y - level) <= thickness + 2);
-            }
-
-            for (const node of document.nodes)
-            {
-                ended = ended || (Math.abs(node.x - box.x1) <= thickness + 2 && level >= node.y0 - thickness && level <= node.y1 + thickness);
-            }
-
-            // A branch, not a rule of a chart: it stops well short of the far edge.
-            if (!ended && box.x1 - box.x0 >= 4 * glyphHeight && box.x1 <= 0.8 * image.width && Math.abs(level - (root.y0 + root.y1) / 2) <= 12 * glyphHeight)
-            {
-                loose.push(box);
-            }
-        }
-
-        if (root !== null && stem !== null && loose.length === 1)
-        {
-            const branch = loose[0];
-            const from = Math.round(Math.min((stem.y0 + stem.y1) / 2, (branch.y0 + branch.y1) / 2));
-            const to = Math.round(Math.max((stem.y0 + stem.y1) / 2, (branch.y0 + branch.y1) / 2));
-            let joined = true;
-
-            for (let y = from; y <= to && joined; y++)
-            {
-                let inked = false;
-
-                for (let x = 0; x <= Math.max(stem.x0, branch.x0) + thickness && !inked; x++)
-                {
-                    inked = lineInk.data[y * lineInk.width + x] === 1;
-                }
-
-                joined = inked;
-            }
-
-            if (joined)
-            {
-                const tip: Tip = { id: createId(document, "t"), x: branch.x1, y: (branch.y0 + branch.y1) / 2, parent: null, textLine: null, label: null, match: null, source: "traced", age: null };
-                const base: TreeNode = {
-                    id: createId(document, "n"),
-                    x: Math.min(stem.x0, branch.x0),
-                    y0: from,
-                    y1: to,
-                    attachY: null,
-                    parent: null,
-                    children: (branch.y0 + branch.y1) / 2 < (stem.y0 + stem.y1) / 2 ? [tip.id, root.id] : [root.id, tip.id],
-                    textLine: null,
-                    label: null,
-                    source: "traced",
-                    age: null,
-                };
-
-                tip.parent = base.id;
-                root.parent = base.id;
-                root.attachY = (stem.y0 + stem.y1) / 2;
-                document.tips.push(tip);
-                document.nodes.push(base);
-                document.root = base.id;
-                document.qc.push({ severity: "info", code: "edge-root-read", message: "the tree's root line lies on the image's edge; a branch that leaves it beside the tree's stem was read as the root's other child", subject: null });
-            }
-        }
-    }
-
-    // A row that began with the solid bar of its tip's range begins at its letters.
-    document.qc.push(...cutRowsPastBlocks(document, textInk));
-    // And one that took in its tip's node and branch begins after the tip.
-    document.qc.push(...cutRowsAtOwnBranches(document, textInk));
-    // And a tall row that holds a tip's name with a clade's name beside it is parted.
-    document.qc.push(...partTallRowsAtTips(document, textInk));
-    // And one that begins with a node's age set over the start of the name.
-    document.qc.push(...joinNamesUnderAges(document));
-    assignLabels(document);
-    // A name of two letters, where the paper's list holds one.
-    pairShortNames(document, names);
-
-    // A range bar too pale to be ink stands between a branch's end and its name.
-    if (slantedTrace === null)
-    {
-        document.qc.push(...carryTipsThroughBars(document, image));
-    }
-
-    // A label left without a tip beside the end of an elbow gives away a second tip there.
-    if (slantedTrace === null)
-    {
-        document.qc.push(...recoverElbowTips(document));
-        document.qc.push(...joinWrappedBranches(document));
-        document.qc.push(...joinInterruptedBranches(document));
-    }
-
-    // A clade's name printed on the box or band that shades it. A slanted figure's rows are
-    // measured in turned frames, which the region search does not follow.
-    if (slantedTrace === null)
-    {
-        assignBoxedNames(document, image);
-    }
-
-    // A slanted tree's spurs were pruned on the skeleton, and its labels pair less surely
-    // (slanted text, tips at every depth), so an unlabelled tip is not debris there.
-    if (slantedTrace === null && parameters.dropDebris)
-    {
-        removeDebrisTips(document, 3 * glyphHeight, glyphHeight);
-    }
-
-    // Clade brackets, axes and legends trace into small pieces beside the tree; they go now,
-    // before any label of theirs is read.
-    document.qc.push(...pruneDecorations(document));
-
-    // A name left without a tip beside a node's line, with only the mark of its range
-    // between. After the decorations go: a piece beside the tree may have held the name.
-    if (slantedTrace === null)
-    {
-        document.qc.push(...recoverStubTips(document, image));
-        document.qc.push(...recoverSisterStubTips(document, image));
-        document.qc.push(...recoverRoundedEndTips(document, image));
-        document.qc.push(...splitLadderNodes(document, image));
-        const leveled = pairLevelNames(document, textInk, lineArtMask);
-
-        document.qc.push(...leveled);
-        document.qc.push(...(leveled.length === 0 ? pairStackedNames(document, textInk, lineArtMask) : []));
-    }
-
-    if (chooseRoot(document))
-    {
-        document.qc.push({ severity: "info", code: "root-changed", message: `the main tree is now ${document.root ?? ""}, the piece with the most tips once debris and decorations were removed`, subject: document.root });
-    }
-
-    recordLap("assign");
-
-    // The profile is measured before labels are read, since reading them uses it (how far to
-    // condense the crops); the parts that the read text can change are measured again after.
-    document.profile = measureProfile({ image, tintImage, textInk, lineInk, glyphMask, glyphHeight, thickness, fragmented, widened, bridgedGaps, document });
-    document.profile.orientation = orientation;
-
-    if (slantedTrace !== null)
-    {
-        document.profile.layout = "slanted";
-        document.profile.confidence.layout = 1;
-    }
-
-    applyProfileOverrides(document.profile, parameters.profileOverrides);
-    // When the tips end on one line, a label row at that line with no tip is a missed branch;
-    // it is looked for in the line ink and added before labels are read.
-    document.qc.push(...recoverAlignedTips(document, lineInk, thickness, minHorizontalRun));
-    document.qc.push(...(slantedTrace === null ? recoverDiscTips(document, image) : []));
-    document.qc.push(...(slantedTrace === null ? joinLooseSisterTips(document) : []));
-    document.qc.push(...(slantedTrace === null ? recoverMiddleTips(document, image) : []));
-    document.qc.push(...dropAxisTips(document, glyphHeight));
-
-    // Short names centered in a column of names, far along their tips' levels.
-    if (slantedTrace === null)
-    {
-        const centered = pairCenteredNames(document);
-
-        if (centered > 0)
-        {
-            document.qc.push({ severity: "info", code: "centered-names-paired", message: `${centered} tip(s) with no name were paired with a name further along their level, in the column of the names`, subject: null });
-        }
-    }
-
-    if (slantedTrace !== null)
-    {
-        document.qc.push(...dropTipsBehindLine(document, glyphHeight));
-    }
-
-    recordLap("profile");
-
-    if (options.ocr)
-    {
-        // Slanted names that had passed for line art stay in the image that is read.
-        const erased = paintMask(gray, slanted === null ? lineArtMask : subtractMask(lineArtMask, slanted.lettering), 255);
-        // Large letters need no upscaling for Tesseract and cost it time in proportion to their
-        // area, so the scale brings letters to about the target height and no further.
-        const ocrScale = Math.min(parameters.ocrScale, Math.max(1, parameters.ocrGlyphTarget / glyphHeight));
-        await readLabels(document, erased, options.ocr, ocrScale, names, knownNames, progress, knownClades);
-
-        const cladeNames = restoreCladeNames(document, names.length > 0);
-
-        if (cladeNames > 0)
-        {
-            document.qc.push({ severity: "info", code: "clade-names-restored", message: `${cladeNames} clade name(s) printed against a node, taken for tips, were given to their nodes`, subject: null });
-        }
-
-        // A slanted figure's leader lines to bracketed numbers run the tips' way and read as
-        // numbers; they are debris whatever their length.
-        removeNumericDebrisTips(document, slantedTrace === null ? 3 * glyphHeight : Infinity, slantedTrace === null && parameters.dropDebris ? 3 * glyphHeight : 0);
-
-        // Reading the labels can turn a piece's tips into debris, and says which piece is the
-        // tree; the main tree is chosen again, by named tips first.
-        if (chooseRoot(document, true))
-        {
-            document.qc.push({ severity: "info", code: "root-changed", message: `the main tree is now ${document.root ?? ""}, the piece with the most tips once labels were read`, subject: document.root });
-        }
-
-        assignLeftoverNames(document, names);
-
-        // The two lines of a framed range box, each traced to a tip of its own.
-        document.qc.push(...(slantedTrace === null ? joinFrameEdgeTips(document, image) : []));
-        measureTextMarks(document.profile, document, textInk, glyphHeight);
-
-        if (document.profile.timeScaled.axis !== null)
-        {
-            document.profile.timeScaled.calibration = await calibrateAxis(document, textInk, gray, options.ocr, glyphHeight, thickness);
-
-            if (document.profile.timeScaled.calibration !== null)
-            {
-                document.qc.push(...assignAges(document, document.profile.timeScaled.calibration));
-            }
-        }
-
-        recordLap("ocr");
-    }
-
-    document.qc.push(...checkTipAlignment(document));
-
-    // A phylogram with no readable axis still says something by its branch lengths; they are
-    // written in pixels.
-    if (document.profile.timeScaled.calibration === null && !document.profile.tipAlignment.aligned && slantedTrace === null && document.root !== null)
-    {
-        const assigned = assignPixelLengths(document);
-
-        if (assigned > 0)
-        {
-            document.qc.push({ severity: "info", code: "branch-lengths-pixels", message: `tips are not aligned and no time axis was read, so the ${assigned} branch length(s) are written in pixels`, subject: null });
-        }
-    }
-
-    document.qc.push(...dropLooseTips(document));
-    runQualityChecks(document);
-
-    // The checks about loose pieces are made again now that every step has had its say.
-    refreshDisconnectedIssues(document);
-
-    // And the reading as a whole is judged, first in the list.
-    const doubt = assessReading(document, names.length > 0, options.ocr !== undefined && options.ocr !== null);
-
-    if (doubt !== null)
-    {
-        document.qc.unshift(doubt);
-    }
-
-    if (region !== null)
-    {
-        translateDocument(document, region.x0, region.y0);
-    }
-
+    const figure: TracedFigure = { document, parameters, options, image, tintImage, orientation, region, names, knownNames, knownClades, progress, gray, textInk, lineInk, glyphMask, fragmented, widened, glyphHeight, thickness, minHorizontalRun, horizontals, bridgedGaps, slantedTrace, lineArtMask, slanted, recordLap };
+
+    repairTrace(figure);
+    nameTips(figure);
+    measureFigure(figure);
+    await readNames(figure);
     recordStep("finish");
 
     return { document, orientationFind };
