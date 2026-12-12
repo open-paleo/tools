@@ -318,3 +318,40 @@ test("resolveNodeBoxes: two pies that overlap on a slant are a step, each with i
     assert.ok(readLuminance(result.image, 722, 639) < 10);
     assert.ok(readLuminance(result.image, 712, 639) > 250);
 });
+
+test("resolveNodeBoxes: a branch that comes out from under the upper of two pies is the lower one's", () =>
+{
+    const image = createImage(1200, 900);
+
+    // Five pies standing alone on a stem, as above.
+    fill(image, 40, 199, 900, 202, black);
+
+    for (let node = 0; node < 5; node++)
+    {
+        const x = 150 + 150 * node;
+
+        fill(image, x - 1, 100, x + 2, 300, black);
+        drawPie(image, x, 200, 30);
+    }
+
+    // A node at 700, 600 with a tip over it, and its other child at 712, 648 with two tips,
+    // the upper of them leaving its upright under the first pie.
+    fill(image, 40, 599, 700, 602, black);
+    fill(image, 699, 520, 702, 600, black);
+    fill(image, 699, 520, 1000, 523, black);
+    fill(image, 712, 611, 1000, 614, black);
+    fill(image, 712, 667, 1000, 670, black);
+    drawPie(image, 700, 600, 30);
+    drawPie(image, 712, 648, 30);
+
+    const result = resolveNodeBoxes(image);
+
+    assert.equal(result.pies, 7);
+
+    // The second pie's upright stands in its own column from its upper branch down, the
+    // first pie's runs down to the second's height, and the branch stops at its own upright.
+    assert.ok(readLuminance(result.image, 712, 630) < 10);
+    assert.ok(readLuminance(result.image, 700, 630) < 10);
+    assert.ok(readLuminance(result.image, 706, 648) < 10);
+    assert.ok(readLuminance(result.image, 706, 612) > 250);
+});

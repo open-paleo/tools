@@ -23,7 +23,90 @@ type PieStep = {
      * The pie further along, whose stem leaves the parent's upright.
      */
     child: number;
+
+    /**
+     * A branch met on the parent's rim that is the child's: it leaves the child's upright
+     * where the parent hides it.
+     */
+    branch?: BoxLink;
 };
+
+/**
+ * Whether what was met at a pie's top or foot is ink of another pie that lies over it
+ * there: a stub of a pixel, well inside the other's rim.
+ *
+ * @param link - What was met at the pie's rim.
+ * @param other - The other pie.
+ * @param thickness - Thickness of the lines in pixels.
+ * @returns True when it is.
+ */
+function isUnderPie(link: BoxLink, other: LetteredBox, thickness: number): boolean
+{
+    if (link.neighbor !== null || link.rim === undefined || link.dot !== undefined || link.run === undefined || link.run > 1)
+    {
+        return false;
+    }
+
+    const reach = (other.radius ?? (other.box.x1 - other.box.x0) / 2) - thickness;
+
+    return Math.hypot(link.rim.x - (other.box.x0 + other.box.x1 - 1) / 2, link.rim.y - (other.box.y0 + other.box.y1 - 1) / 2) < reach;
+}
+
+/**
+ * Finds the branch of a pie that is met on the rim of the pie above it. A pie set on its
+ * node hides the top of the upright of a node a few pixels further along and lower down,
+ * and that node's upper branch comes out from under the upper pie's rim. The upper pie has
+ * a branch of its own above it; the lower pie has no line at its own top and no stem
+ * from the left.
+ *
+ * @param upper - The pie above.
+ * @param lower - The pie below, further along.
+ * @param thickness - Thickness of the lines in pixels.
+ * @returns The branch among the upper pie's links, or null.
+ */
+function findHiddenBranch(upper: LetteredBox, lower: LetteredBox, thickness: number): BoxLink | null
+{
+    const quarter = Math.round((lower.box.x1 - lower.box.x0) / 4);
+    const lowerX = (lower.box.x0 + lower.box.x1 - 1) / 2;
+    const lowerY = (lower.box.y0 + lower.box.y1 - 1) / 2;
+    let highest = Infinity;
+
+    for (const link of lower.links)
+    {
+        // A stem of its own from the left, and the lower pie hangs from another node than
+        // the upper (Sallam 2018 fig. 3, the pies of 0.11 and 0.05).
+        if (link.neighbor === null && (link.side === "left" || (link.side === "top" && Math.abs(link.at - lowerX) <= quarter)))
+        {
+            return null;
+        }
+    }
+
+    for (const link of upper.links)
+    {
+        if (link.side === "top")
+        {
+            highest = Math.min(highest, upper.box.y0);
+        }
+        else if (link.side === "right")
+        {
+            highest = Math.min(highest, link.at);
+        }
+    }
+
+    let found: BoxLink | null = null;
+    let count = 0;
+
+    for (const link of upper.links)
+    {
+        if (link.neighbor === null && link.side === "right" && link.rim !== undefined && link.at > highest + thickness && link.at < lowerY - thickness)
+        {
+            found = link;
+            count++;
+        }
+    }
+
+    return count === 1 ? found : null;
+}
 
 /**
  * Result of reading the lettered boxes of a figure.
@@ -572,6 +655,17 @@ function pairTouchingPies(survey: BoxSurvey, pied: boolean): Array<PieStep>
                 continue;
             }
 
+            // Nearly one over the other, the lower a line's breadth or more further along:
+            // a branch that comes out from under the upper pie is the lower one's.
+            const hidden = !survey.small && aside >= survey.thickness ? findHiddenBranch(upper, lower, survey.thickness) : null;
+
+            if (hidden !== null)
+            {
+                steps.push({ parent: index, child: touch.neighbor, branch: hidden });
+
+                continue;
+            }
+
             for (const line of upper.links)
             {
                 if (line.neighbor === null && line.side === "top" && line.run !== undefined && Math.abs(line.at - touch.at) <= quarter)
@@ -660,7 +754,7 @@ function pairTouchingPies(survey: BoxSurvey, pied: boolean): Array<PieStep>
         {
             for (let at = boxes[own].links.length - 1; at >= 0; at--)
             {
-                if (boxes[own].links[at].neighbor === other)
+                if (boxes[own].links[at].neighbor === other || boxes[own].links[at] === step.branch || (step.branch !== undefined && own === step.parent && isUnderPie(boxes[own].links[at], boxes[other], survey.thickness)))
                 {
                     boxes[own].links.splice(at, 1);
                 }
@@ -1007,6 +1101,14 @@ function drawSteps(pen: LinePen, boxes: Array<LetteredBox>, steps: Array<PieStep
 
         pen.drawUpright(column, Math.min(from, level), Math.max(from, level));
         pen.drawAcross(column, Math.round((child.x0 + child.x1 - 1) / 2), level);
+
+        if (step.branch !== undefined && step.branch.rim !== undefined)
+        {
+            const own = Math.round((child.x0 + child.x1 - 1) / 2);
+
+            pen.drawUpright(own, Math.min(step.branch.at, level), Math.max(step.branch.at, level));
+            pen.drawAcross(own, step.branch.rim.x + pen.thickness, step.branch.at);
+        }
     }
 }
 
