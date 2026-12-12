@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Mask, Segment } from "../src/core/types.ts";
-import { drawRingNodes, dropRimSegments } from "../src/core/segments.ts";
+import { drawRingNodes, dropRimSegments } from "../src/core/segments/rings.ts";
 
 /**
  * Sets a rectangle of a mask.

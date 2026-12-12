@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Mask } from "../src/core/types.ts";
-import { extractSegments } from "../src/core/segments.ts";
+import { extractSegments } from "../src/core/segments/extract.ts";
 import { traceRectangularTree } from "../src/core/tracer.ts";
 import { formatDocumentAsNewick } from "../src/core/newick.ts";
 import type { ExtractionDocument } from "../src/core/types.ts";

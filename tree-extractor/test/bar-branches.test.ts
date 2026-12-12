@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Segment } from "../src/core/types.ts";
-import { findBarBranches } from "../src/core/segments.ts";
+import { findBarBranches } from "../src/core/segments/hollow-bars.ts";
 
 /**
  * Makes a vertical segment.

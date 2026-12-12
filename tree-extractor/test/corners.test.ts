@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Mask, Segment } from "../src/core/types.ts";
-import { squareRoundedCorners } from "../src/core/segments.ts";
+import { squareRoundedCorners } from "../src/core/segments/corners.ts";
 
 /**
  * Sets ink at the bow of a corner between the end of a vertical and the start of a branch.

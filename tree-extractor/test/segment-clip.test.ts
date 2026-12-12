@@ -3,7 +3,8 @@ import { test } from "node:test";
 
 import type { Box, Mask, Segment } from "../src/core/types.ts";
 import { removeChartStrips } from "../src/core/markers.ts";
-import { extractSegments, findShortConnectors, splitJoggedVerticals } from "../src/core/segments.ts";
+import { extractSegments } from "../src/core/segments/extract.ts";
+import { findShortConnectors, splitJoggedVerticals } from "../src/core/segments/jogs.ts";
 
 /**
  * Sets a rectangle of a mask.
