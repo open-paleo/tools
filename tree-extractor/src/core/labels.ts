@@ -1219,618 +1219,696 @@ function compareDistantHeights(left: DistantLabel, right: DistantLabel): number
 }
 
 /**
- * Reads every assigned text line with the OCR engine and fills in tip and node labels.
- *
- * @param document - Document updated in place.
- * @param erased - Gray image with line art painted out.
- * @param ocr - Engine to read crops with.
- * @param scale - Upscaling factor for crops.
- * @param names - Optional closed list to match tip labels against.
- * @param progress - Receives a count per label read, or null.
- * @param knownClades - Known clades, for mending the spelling of clade names.
- * @returns Resolves when every label has been read.
+ * What the reading of the labels works with.
  */
-export async function readLabels(
-    document: ExtractionDocument,
-    erased: GrayImage,
-    ocr: OcrEngine,
-    scale: number,
-    names: Array<string>,
-    knownNames: Array<string>,
-    progress: ProgressReporter | null = null,
-    knownClades: Array<string> = [],
-): Promise<void>
+type LabelReading = {
+    /**
+     * The document; updated in place.
+     */
+    document: ExtractionDocument;
+
+    /**
+     * Gray image with line art painted out.
+     */
+    erased: GrayImage;
+
+    /**
+     * Engine to read crops with.
+     */
+    ocr: OcrEngine;
+
+    /**
+     * Upscaling factor for crops.
+     */
+    scale: number;
+
+    /**
+     * The closed list to match tip labels against, or an empty list.
+     */
+    names: Array<string>;
+
+    /**
+     * Names known from elsewhere.
+     */
+    knownNames: Array<string>;
+
+    /**
+     * Known clades, for mending the spelling of clade names.
+     */
+    knownClades: Array<string>;
+
+    /**
+     * Receives a count per label read, or null.
+     */
+    progress: ProgressReporter | null;
+
+    /**
+     * The erased image turned into each level frame that was asked for.
+     */
+    framed: Map<RotatedFrame, GrayImage>;
+
+    /**
+     * How many labels there are to read.
+     */
+    total: number;
+
+    /**
+     * How many have been read; counted up as they are.
+     */
+    done: number;
+};
+
+/**
+ * A row in a level frame is cropped from the erased image turned into that frame.
+ *
+ * @param session - What the reading of the labels works with.
+ * @param line - The row.
+ * @returns The image to crop the row from.
+ */
+function chooseSource(session: LabelReading, line: TextLine): GrayImage
 {
-    const total = document.tips.length + document.nodes.length;
-    const framed = new Map<RotatedFrame, GrayImage>();
-    let done = 0;
+    const { erased, framed } = session;
 
-    // A row in a level frame is cropped from the erased image turned into that frame.
-    function chooseSource(line: TextLine): GrayImage
+    if (line.frame === undefined)
     {
-        if (line.frame === undefined)
-        {
-            return erased;
-        }
-
-        let turned = framed.get(line.frame);
-
-        if (turned === undefined)
-        {
-            turned = rotateGrayToFrame(erased, line.frame);
-            framed.set(line.frame, turned);
-        }
-
-        return turned;
+        return erased;
     }
 
-    // Pairs a tip left without a name with one set over its branch somewhere along it: a
-    // name too long for a short branch begins before the node, and the last line of a name
-    // set in two ends short of the branch's end (Carr 2010, "Albertosaurus / libratus" and
-    // "Bistahieversor / sealeyi"). Rows of numbers stand over branches in the same way, so
-    // the row, with the rows stacked on it, must read as a name of the list that no tip has.
-    async function pairLabelsOverBranches(): Promise<void>
+    let turned = framed.get(line.frame);
+
+    if (turned === undefined)
     {
-        const attached = collectAttachedTips(document);
-        const glyph = document.glyphHeight;
-
-        for (const tip of document.tips)
-        {
-            let parent: TreeNode | null = null;
-
-            for (const node of document.nodes)
-            {
-                if (node.id === tip.parent)
-                {
-                    parent = node;
-                }
-            }
-
-            if (tip.textLine !== null || parent === null || !attached.has(tip.id))
-            {
-                continue;
-            }
-
-            for (const line of document.textLines)
-            {
-                // Over the branch, or under it: the name of a collapsed clade is set under
-                // its wedge, by the node (Yu 2018).
-                const under = line.box.y0 >= tip.y;
-                const lift = under ? line.box.y0 - tip.y : tip.y - line.box.y1;
-                const shared = Math.min(line.box.x1, tip.x + 2 * glyph) - Math.max(line.box.x0, parent.x);
-                const along = 2 * shared >= line.box.x1 - line.box.x0 && tip.x - line.box.x1 >= -4 * glyph;
-
-                if (tip.textLine !== null || line.role !== "unassigned" || line.frame !== undefined || !isLabelSized(line, glyph) || lift < -0.3 * glyph || lift > (under ? 1.6 : 1.2) * glyph || !along)
-                {
-                    continue;
-                }
-
-                const rows = [line];
-                let upper = findLineOver(document, line);
-
-                while (upper !== null && rows.length < 4)
-                {
-                    rows.unshift(upper);
-                    upper = findLineOver(document, upper);
-                }
-
-                const parts = new Array<string>();
-                const readings = new Array<OcrResult>();
-
-                for (const row of rows)
-                {
-                    const reading = await ocr.recognize(cropAndScale(chooseSource(row), row.box, 3, scale, scale * document.profile.font.condensing), "text");
-                    readings.push(reading);
-                    parts.push(cleanTaxonText(reading.text));
-                }
-
-                const label = parts.join(" ").trim();
-                const match = chooseMatch(label.length > 0 ? label : null, names, knownNames, knownClades);
-
-                if (match !== null && match.accepted && match.source === "list" && !isNameHeld(document, match.name))
-                {
-                    tip.textLine = line.id;
-                    tip.label = label;
-                    tip.match = match;
-
-                    for (let index = 0; index < rows.length; index++)
-                    {
-                        rows[index].role = "tip";
-                        rows[index].ocr = readings[index];
-                    }
-                }
-            }
-        }
+        turned = rotateGrayToFrame(erased, line.frame);
+        framed.set(line.frame, turned);
     }
 
-    // Settles two tips that claim one name of the list. A label cut short, or a genus read
-    // without its species, matches the name of a neighbor that reads in full: both then
-    // hold it, and a name held twice is a name not found, so the tip that is that taxon is
-    // lost with the one that is not (Turner 2007, "Saurornithoides mongc" beside
-    // "Sauromithoides junior"). The tip whose label is nearest the name keeps it. The other
-    // is offered the best name of the list that no tip holds; with none, its match stands
-    // unaccepted, to be seen and put right.
-    //
-    // Each tree of the image by itself. A second tree on the image may repeat the taxa of
-    // the first, and its tips are no claimants of the first's names: where one read a name
-    // cleanly and the other a letter out, the cleaner reading took the name from the tree
-    // being read (Regalado Fernandez 2022, Pantydraco and Eucnemesaurus). A piece of fewer
-    // than four tips is a scrap of the main tree and settles with it.
-    function settleNameClashes(): void
+    return turned;
+}
+
+/**
+ * Pairs a tip left without a name with one set over its branch somewhere along it: a
+ * name too long for a short branch begins before the node, and the last line of a name
+ * set in two ends short of the branch's end (Carr 2010, "Albertosaurus / libratus" and
+ * "Bistahieversor / sealeyi"). Rows of numbers stand over branches in the same way, so
+ * the row, with the rows stacked on it, must read as a name of the list that no tip has.
+ *
+ * @param session - What the reading of the labels works with.
+ * @returns Resolves when the rows are read.
+ */
+async function pairLabelsOverBranches(session: LabelReading): Promise<void>
+{
+    const { document, ocr, scale, names, knownNames, knownClades } = session;
+
+    const attached = collectAttachedTips(document);
+    const glyph = document.glyphHeight;
+
+    for (const tip of document.tips)
     {
-        const claimed = new Map<string, Array<Tip>>();
-        const parents = new Map<string, string | null>();
-        const sizes = new Map<string, number>();
-        const pieces = new Map<string, string>();
+        let parent: TreeNode | null = null;
 
         for (const node of document.nodes)
         {
-            parents.set(node.id, node.parent);
-        }
-
-        for (const tip of document.tips)
-        {
-            let root = tip.parent;
-            let next = root === null ? null : parents.get(root) ?? null;
-
-            for (let step = 0; next !== null && step < document.nodes.length; step++)
+            if (node.id === tip.parent)
             {
-                root = next;
-                next = parents.get(root) ?? null;
-            }
-
-            pieces.set(tip.id, root ?? "");
-            sizes.set(root ?? "", (sizes.get(root ?? "") ?? 0) + 1);
-        }
-
-        function findPiece(tip: Tip): string
-        {
-            const piece = pieces.get(tip.id) ?? "";
-
-            return piece === "" || piece === document.root || (sizes.get(piece) ?? 0) < 4 ? "" : piece;
-        }
-
-        function isNameHeldInPiece(name: string, piece: string): boolean
-        {
-            const wanted = normalizeName(name);
-
-            for (const tip of document.tips)
-            {
-                if (tip.match !== null && tip.match.accepted && normalizeName(tip.match.name) === wanted && findPiece(tip) === piece)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        for (const tip of document.tips)
-        {
-            if (tip.match !== null && tip.match.accepted && tip.match.source === "list")
-            {
-                const key = `${findPiece(tip)}|${normalizeName(tip.match.name)}`;
-                const holders = claimed.get(key) ?? [];
-                holders.push(tip);
-                claimed.set(key, holders);
+                parent = node;
             }
         }
 
-        function compareBySimilarity(first: Tip, second: Tip): number
+        if (tip.textLine !== null || parent === null || !attached.has(tip.id))
         {
-            return (second.match as NameMatch).similarity - (first.match as NameMatch).similarity;
+            continue;
         }
 
-        for (const holders of claimed.values())
+        for (const line of document.textLines)
         {
-            if (holders.length < 2)
+            // Over the branch, or under it: the name of a collapsed clade is set under
+            // its wedge, by the node (Yu 2018).
+            const under = line.box.y0 >= tip.y;
+            const lift = under ? line.box.y0 - tip.y : tip.y - line.box.y1;
+            const shared = Math.min(line.box.x1, tip.x + 2 * glyph) - Math.max(line.box.x0, parent.x);
+            const along = 2 * shared >= line.box.x1 - line.box.x0 && tip.x - line.box.x1 >= -4 * glyph;
+
+            if (tip.textLine !== null || line.role !== "unassigned" || line.frame !== undefined || !isLabelSized(line, glyph) || lift < -0.3 * glyph || lift > (under ? 1.6 : 1.2) * glyph || !along)
             {
                 continue;
             }
 
-            holders.sort(compareBySimilarity);
+            const rows = [line];
+            let upper = findLineOver(document, line);
 
-            for (let index = 1; index < holders.length; index++)
+            while (upper !== null && rows.length < 4)
             {
-                const tip = holders[index];
-                const first = tip.match as NameMatch;
-                const free = new Array<string>();
+                rows.unshift(upper);
+                upper = findLineOver(document, upper);
+            }
 
-                for (const name of names)
+            const parts = new Array<string>();
+            const readings = new Array<OcrResult>();
+
+            for (const row of rows)
+            {
+                const reading = await ocr.recognize(cropAndScale(chooseSource(session, row), row.box, 3, scale, scale * document.profile.font.condensing), "text");
+                readings.push(reading);
+                parts.push(cleanTaxonText(reading.text));
+            }
+
+            const label = parts.join(" ").trim();
+            const match = chooseMatch(label.length > 0 ? label : null, names, knownNames, knownClades);
+
+            if (match !== null && match.accepted && match.source === "list" && !isNameHeld(document, match.name))
+            {
+                tip.textLine = line.id;
+                tip.label = label;
+                tip.match = match;
+
+                for (let index = 0; index < rows.length; index++)
                 {
-                    if (!isNameHeldInPiece(name, findPiece(tip)))
-                    {
-                        free.push(name);
-                    }
+                    rows[index].role = "tip";
+                    rows[index].ocr = readings[index];
                 }
-
-                const second = free.length === 0 || tip.label === null ? null : matchName(tip.label, free);
-
-                tip.match = second !== null && second.accepted ? second : { ...first, accepted: false };
             }
         }
     }
+}
 
-    // Makes a tip where a branch ends at a name of the list and none was left: the trace
-    // found the branch, and the tip it made went as debris or was never joined, because its
-    // name had not been paired with it when that was decided. The evidence asked for is
-    // strong on both sides: a level segment that ends free just before the row and starts
-    // at the vertical of a node of the tree, and a row that reads as a name of the list
-    // which no tip holds.
-    async function recoverNamedTips(): Promise<void>
+/**
+ * Settles two tips that claim one name of the list. A label cut short, or a genus read
+ * without its species, matches the name of a neighbor that reads in full: both then
+ * hold it, and a name held twice is a name not found, so the tip that is that taxon is
+ * lost with the one that is not (Turner 2007, "Saurornithoides mongc" beside
+ * "Sauromithoides junior"). The tip whose label is nearest the name keeps it. The other
+ * is offered the best name of the list that no tip holds; with none, its match stands
+ * unaccepted, to be seen and put right.
+ *
+ * Each tree of the image by itself. A second tree on the image may repeat the taxa of
+ * the first, and its tips are no claimants of the first's names: where one read a name
+ * cleanly and the other a letter out, the cleaner reading took the name from the tree
+ * being read (Regalado Fernandez 2022, Pantydraco and Eucnemesaurus). A piece of fewer
+ * than four tips is a scrap of the main tree and settles with it.
+ *
+ * @param session - What the reading of the labels works with.
+ */
+function settleNameClashes(session: LabelReading): void
+{
+    const { document, names } = session;
+
+    const claimed = new Map<string, Array<Tip>>();
+    const parents = new Map<string, string | null>();
+    const sizes = new Map<string, number>();
+    const pieces = new Map<string, string>();
+
+    for (const node of document.nodes)
     {
-        const glyph = document.glyphHeight;
-        const reach = document.profile.lineThickness + 3;
-        const touch = Math.max(2, Math.round(document.profile.lineThickness / 2) + 1);
-        const inTree = new Set<string>();
-        const pending = document.root === null ? [] : [document.root];
-
-        while (pending.length > 0)
-        {
-            const id = pending.pop() as string;
-
-            for (const node of document.nodes)
-            {
-                if (node.id === id)
-                {
-                    inTree.add(id);
-                    pending.push(...node.children);
-                }
-            }
-        }
-
-        for (const row of document.textLines)
-        {
-            if (row.role !== "unassigned" || row.frame !== undefined || !isLabelSized(row, glyph))
-            {
-                continue;
-            }
-
-            const middle = (row.box.y0 + row.box.y1) / 2;
-            const tall = row.box.y1 - row.box.y0;
-            let taken = false;
-
-            for (const tip of document.tips)
-            {
-                taken = taken || (Math.abs(tip.y - middle) <= tall && row.box.x0 - tip.x >= -glyph && row.box.x0 - tip.x <= 3 * glyph);
-            }
-
-            if (taken)
-            {
-                continue;
-            }
-
-            // The branch: level with the row, ending within three glyphs before it, with no
-            // vertical at that end, which would make the row a node's name.
-            let branch: Segment | null = null;
-
-            for (const horizontal of document.horizontals)
-            {
-                const level = (horizontal.box.y0 + horizontal.box.y1) / 2;
-                const short = row.box.x0 - horizontal.box.x1;
-
-                if (Math.abs(level - middle) > 0.6 * tall || short < -glyph || short > 3 * glyph)
-                {
-                    continue;
-                }
-
-                let closed = false;
-
-                for (const vertical of document.verticals)
-                {
-                    closed = closed || (Math.abs((vertical.box.x0 + vertical.box.x1) / 2 - horizontal.box.x1) <= reach && vertical.box.y0 - reach <= level && vertical.box.y1 + reach >= level);
-                }
-
-                if (!closed && (branch === null || horizontal.box.x1 > branch.box.x1))
-                {
-                    branch = horizontal;
-                }
-            }
-
-            if (branch === null)
-            {
-                continue;
-            }
-
-            // The node it hangs from: the one whose vertical the branch starts at. A branch
-            // that only crosses a vertical does not say which node is its own: taking the
-            // one furthest right gave half the tips so made a wrong parent (Rauhut 2019,
-            // Turner 2012).
-            const level = (branch.box.y0 + branch.box.y1) / 2;
-            let parent: TreeNode | null = null;
-
-            for (const node of document.nodes)
-            {
-                // Starting on it, to within the line's own breadth: a branch that begins a
-                // few pixels off hangs from a node of its own that the trace did not find,
-                // and the node in the next column is its grandparent (Turner 2012).
-                const reached = Math.abs(node.x - branch.box.x0) <= touch && node.x <= branch.box.x1 - glyph && node.y0 - reach <= level && node.y1 + reach >= level;
-
-                // Of several in one column, the one with the shortest vertical: where one
-                // broad upright was taken apart into the nodes that share it, the outer
-                // node's vertical spans all the inner ones (Rauhut 2019).
-                if (inTree.has(node.id) && reached && (parent === null || node.y1 - node.y0 < parent.y1 - parent.y0))
-                {
-                    parent = node;
-                }
-            }
-
-            if (parent === null)
-            {
-                continue;
-            }
-
-            // The node has no child at that height already. Where it has, the branch found
-            // is the far part of that child's own line, past a node the trace did not find,
-            // and the tip belongs under that node: hung here it would sit a node too high
-            // (Turner 2012, Poropat 2023, Sen 2025, each with a wrong split for it).
-            let occupied = false;
-
-            for (const childId of parent.children)
-            {
-                let height: number | null = null;
-
-                for (const tip of document.tips)
-                {
-                    height = tip.id === childId ? tip.y : height;
-                }
-
-                for (const node of document.nodes)
-                {
-                    height = node.id === childId ? node.attachY ?? (node.y0 + node.y1) / 2 : height;
-                }
-
-                occupied = occupied || (height !== null && Math.abs(height - level) <= reach + glyph / 2);
-            }
-
-            if (occupied)
-            {
-                continue;
-            }
-
-            const reading = await ocr.recognize(cropAndScale(chooseSource(row), row.box, 3, scale, scale * document.profile.font.condensing), "text");
-            const label = cleanTaxonText(reading.text);
-            const match = chooseMatch(label.length > 0 ? label : null, names, knownNames, knownClades);
-
-            if (match === null || !match.accepted || match.source !== "list" || isNameHeld(document, match.name))
-            {
-                continue;
-            }
-
-            const tip: Tip = { id: createId(document, "t"), x: branch.box.x1, y: level, parent: parent.id, textLine: row.id, label, match, source: "traced", age: null, length: branch.box.x1 - parent.x };
-            document.tips.push(tip);
-            parent.children.push(tip.id);
-            sortChildren(document, parent);
-            row.role = "tip";
-            row.ocr = reading;
-            document.qc.push({ severity: "info", code: "named-tip-recovered", message: `tip ${tip.id} added under ${parent.id} for "${match.name}": a branch ends at its name and no tip was left there`, subject: tip.id });
-        }
+        parents.set(node.id, node.parent);
     }
 
-    // Pairs the tips with their names by order where the names stand apart from the branch
-    // ends: beside a drawing of each taxon, say, some way from the tip and not at its height
-    // (Gomez 2024, where every name is set by a skull). Only when most tips of the tree are
-    // still unnamed, and enough rows elsewhere read as names: the tips from the top down
-    // then take the names from the top down, each name within a few rows of its tip.
-    async function pairLabelsInOrder(): Promise<void>
+    for (const tip of document.tips)
     {
-        const attached = collectAttachedTips(document);
-        const glyph = document.glyphHeight;
-        const unnamed = new Array<Tip>();
-        const held = new Set<string>();
-        const heldNames = new Set<string>();
+        let root = tip.parent;
+        let next = root === null ? null : parents.get(root) ?? null;
+
+        for (let step = 0; next !== null && step < document.nodes.length; step++)
+        {
+            root = next;
+            next = parents.get(root) ?? null;
+        }
+
+        pieces.set(tip.id, root ?? "");
+        sizes.set(root ?? "", (sizes.get(root ?? "") ?? 0) + 1);
+    }
+
+    function findPiece(tip: Tip): string
+    {
+        const piece = pieces.get(tip.id) ?? "";
+
+        return piece === "" || piece === document.root || (sizes.get(piece) ?? 0) < 4 ? "" : piece;
+    }
+
+    function isNameHeldInPiece(name: string, piece: string): boolean
+    {
+        const wanted = normalizeName(name);
 
         for (const tip of document.tips)
         {
-            if (!attached.has(tip.id))
+            if (tip.match !== null && tip.match.accepted && normalizeName(tip.match.name) === wanted && findPiece(tip) === piece)
             {
-                continue;
+                return true;
             }
+        }
 
-            if (tip.match !== null && tip.match.accepted)
+        return false;
+    }
+
+    for (const tip of document.tips)
+    {
+        if (tip.match !== null && tip.match.accepted && tip.match.source === "list")
+        {
+            const key = `${findPiece(tip)}|${normalizeName(tip.match.name)}`;
+            const holders = claimed.get(key) ?? [];
+            holders.push(tip);
+            claimed.set(key, holders);
+        }
+    }
+
+    function compareBySimilarity(first: Tip, second: Tip): number
+    {
+        return (second.match as NameMatch).similarity - (first.match as NameMatch).similarity;
+    }
+
+    for (const holders of claimed.values())
+    {
+        if (holders.length < 2)
+        {
+            continue;
+        }
+
+        holders.sort(compareBySimilarity);
+
+        for (let index = 1; index < holders.length; index++)
+        {
+            const tip = holders[index];
+            const first = tip.match as NameMatch;
+            const free = new Array<string>();
+
+            for (const name of names)
             {
-                heldNames.add(normalizeName(tip.match.name));
-
-                if (tip.textLine !== null)
+                if (!isNameHeldInPiece(name, findPiece(tip)))
                 {
-                    held.add(tip.textLine);
+                    free.push(name);
                 }
             }
-            else
-            {
-                unnamed.push(tip);
-            }
+
+            const second = free.length === 0 || tip.label === null ? null : matchName(tip.label, free);
+
+            tip.match = second !== null && second.accepted ? second : { ...first, accepted: false };
         }
+    }
+}
 
-        if (attached.size < 4 || 2 * unnamed.length < attached.size)
-        {
-            return;
-        }
+/**
+ * Makes a tip where a branch ends at a name of the list and none was left: the trace
+ * found the branch, and the tip it made went as debris or was never joined, because its
+ * name had not been paired with it when that was decided. The evidence asked for is
+ * strong on both sides: a level segment that ends free just before the row and starts
+ * at the vertical of a node of the tree, and a row that reads as a name of the list
+ * which no tip holds.
+ *
+ * @param session - What the reading of the labels works with.
+ * @returns Resolves when the rows are read.
+ */
+async function recoverNamedTips(session: LabelReading): Promise<void>
+{
+    const { document, ocr, scale, names, knownNames, knownClades } = session;
 
-        const distant = new Array<DistantLabel>();
+    const glyph = document.glyphHeight;
+    const reach = document.profile.lineThickness + 3;
+    const touch = Math.max(2, Math.round(document.profile.lineThickness / 2) + 1);
+    const inTree = new Set<string>();
+    const pending = document.root === null ? [] : [document.root];
 
-        for (const row of document.textLines)
-        {
-            if (held.has(row.id) || row.frame !== undefined || row.glyphCount < 4 || !isLabelSized(row, glyph))
-            {
-                continue;
-            }
-
-            row.ocr ??= await ocr.recognize(cropAndScale(chooseSource(row), row.box, 3, scale), "text");
-            const label = cleanTaxonText(row.ocr.text);
-            const match = chooseMatch(label.length > 0 ? label : null, names, knownNames, knownClades);
-
-            // A clade's name printed on a branch reads as a name too, and comes near enough to
-            // a genus of the list to pass for it ("Brachiosauridae" for Brachiosaurus): a row
-            // with a family's or a higher ending names a tip only when the list has it so.
-            // The ending is looked for in the reading as it stands, whose first letter may be
-            // misread.
-            const clade = /(idae|inae|oidea|iformes)$/i.test(label) && match !== null && normalizeName(match.name) !== normalizeName(label);
-
-            if (match !== null && match.accepted && !clade && !heldNames.has(normalizeName(match.name)))
-            {
-                distant.push({ row, label, match });
-            }
-        }
-
-        if (2 * distant.length < unnamed.length)
-        {
-            return;
-        }
-
-        unnamed.sort(compareTipHeights);
-        distant.sort(compareDistantHeights);
-        const farthest = distantReach * glyph;
-        // A tip left without a name costs as much as the farthest pairing; a name passed
-        // over costs little, since rows that read as names are also clade names and notes.
-        const skipTip = farthest;
-        const skipRow = glyph;
-        const parentX = new Map<string, number>();
+    while (pending.length > 0)
+    {
+        const id = pending.pop() as string;
 
         for (const node of document.nodes)
         {
-            for (const child of node.children)
+            if (node.id === id)
             {
-                parentX.set(child, node.x);
+                inTree.add(id);
+                pending.push(...node.children);
             }
-        }
-
-        const tipCount = unnamed.length;
-        const rowCount = distant.length;
-        const cost = new Float64Array((tipCount + 1) * (rowCount + 1));
-        const step = new Uint8Array((tipCount + 1) * (rowCount + 1));
-
-        // The cheapest way to pair the first tips with the first rows, in order; leaving a
-        // tip or a row out costs as much as the farthest pairing allowed.
-        for (let tipIndex = 0; tipIndex <= tipCount; tipIndex++)
-        {
-            for (let rowIndex = 0; rowIndex <= rowCount; rowIndex++)
-            {
-                const at = tipIndex * (rowCount + 1) + rowIndex;
-
-                if (tipIndex === 0 && rowIndex === 0)
-                {
-                    continue;
-                }
-
-                let best = Infinity;
-                let how = 0;
-
-                if (tipIndex > 0 && cost[at - (rowCount + 1)] + skipTip < best)
-                {
-                    best = cost[at - (rowCount + 1)] + skipTip;
-                    how = 1;
-                }
-
-                if (rowIndex > 0 && cost[at - 1] + skipRow < best)
-                {
-                    best = cost[at - 1] + skipRow;
-                    how = 2;
-                }
-
-                if (tipIndex > 0 && rowIndex > 0)
-                {
-                    const tip = unnamed[tipIndex - 1];
-                    const { box } = distant[rowIndex - 1].row;
-                    const apart = Math.abs((box.y0 + box.y1) / 2 - tip.y);
-
-                    // The name may stand before the branch end, over a dashed stretch of the
-                    // branch or where a drawing left it room, but not before the node the
-                    // tip hangs from, where the clade names are.
-                    const leftmost = parentX.get(tip.id) ?? tip.x - glyph;
-
-                    if (apart <= farthest && box.x0 >= leftmost && cost[at - (rowCount + 1) - 1] + apart < best)
-                    {
-                        best = cost[at - (rowCount + 1) - 1] + apart;
-                        how = 3;
-                    }
-                }
-
-                cost[at] = best;
-                step[at] = how;
-            }
-        }
-
-        let tipIndex = tipCount;
-        let rowIndex = rowCount;
-        const pairs = new Array<[Tip, DistantLabel]>();
-
-        while (tipIndex > 0 || rowIndex > 0)
-        {
-            const how = step[tipIndex * (rowCount + 1) + rowIndex];
-
-            if (how === 3)
-            {
-                pairs.push([unnamed[tipIndex - 1], distant[rowIndex - 1]]);
-                tipIndex--;
-                rowIndex--;
-            }
-            else if (how === 1)
-            {
-                tipIndex--;
-            }
-            else
-            {
-                rowIndex--;
-            }
-        }
-
-        // Order is evidence only in a run of names: one or two pairings are as likely a stray
-        // row beside a stray tip (Hu 2009).
-        if (pairs.length < fewestInOrder)
-        {
-            return;
-        }
-
-        for (const [tip, found] of pairs)
-        {
-            const earlier = findTextLine(document, tip.textLine);
-
-            if (earlier !== undefined)
-            {
-                earlier.role = "unassigned";
-            }
-
-            // A loose tip that held the row gives it up.
-            for (const other of document.tips)
-            {
-                if (other.textLine === found.row.id)
-                {
-                    other.textLine = null;
-                    other.label = null;
-                    other.match = null;
-                }
-            }
-
-            tip.textLine = found.row.id;
-            tip.label = found.label;
-            tip.match = found.match;
-            found.row.role = "tip";
-        }
-
-        const paired = pairs.length;
-
-        if (paired > 0)
-        {
-            document.qc.push({
-                severity: "info",
-                code: "labels-paired-in-order",
-                message: `${paired} tip(s) had no name beside them and were given the names that stand apart, in order from the top`,
-                subject: null,
-            });
         }
     }
+
+    for (const row of document.textLines)
+    {
+        if (row.role !== "unassigned" || row.frame !== undefined || !isLabelSized(row, glyph))
+        {
+            continue;
+        }
+
+        const middle = (row.box.y0 + row.box.y1) / 2;
+        const tall = row.box.y1 - row.box.y0;
+        let taken = false;
+
+        for (const tip of document.tips)
+        {
+            taken = taken || (Math.abs(tip.y - middle) <= tall && row.box.x0 - tip.x >= -glyph && row.box.x0 - tip.x <= 3 * glyph);
+        }
+
+        if (taken)
+        {
+            continue;
+        }
+
+        // The branch: level with the row, ending within three glyphs before it, with no
+        // vertical at that end, which would make the row a node's name.
+        let branch: Segment | null = null;
+
+        for (const horizontal of document.horizontals)
+        {
+            const level = (horizontal.box.y0 + horizontal.box.y1) / 2;
+            const short = row.box.x0 - horizontal.box.x1;
+
+            if (Math.abs(level - middle) > 0.6 * tall || short < -glyph || short > 3 * glyph)
+            {
+                continue;
+            }
+
+            let closed = false;
+
+            for (const vertical of document.verticals)
+            {
+                closed = closed || (Math.abs((vertical.box.x0 + vertical.box.x1) / 2 - horizontal.box.x1) <= reach && vertical.box.y0 - reach <= level && vertical.box.y1 + reach >= level);
+            }
+
+            if (!closed && (branch === null || horizontal.box.x1 > branch.box.x1))
+            {
+                branch = horizontal;
+            }
+        }
+
+        if (branch === null)
+        {
+            continue;
+        }
+
+        // The node it hangs from: the one whose vertical the branch starts at. A branch
+        // that only crosses a vertical does not say which node is its own: taking the
+        // one furthest right gave half the tips so made a wrong parent (Rauhut 2019,
+        // Turner 2012).
+        const level = (branch.box.y0 + branch.box.y1) / 2;
+        let parent: TreeNode | null = null;
+
+        for (const node of document.nodes)
+        {
+            // Starting on it, to within the line's own breadth: a branch that begins a
+            // few pixels off hangs from a node of its own that the trace did not find,
+            // and the node in the next column is its grandparent (Turner 2012).
+            const reached = Math.abs(node.x - branch.box.x0) <= touch && node.x <= branch.box.x1 - glyph && node.y0 - reach <= level && node.y1 + reach >= level;
+
+            // Of several in one column, the one with the shortest vertical: where one
+            // broad upright was taken apart into the nodes that share it, the outer
+            // node's vertical spans all the inner ones (Rauhut 2019).
+            if (inTree.has(node.id) && reached && (parent === null || node.y1 - node.y0 < parent.y1 - parent.y0))
+            {
+                parent = node;
+            }
+        }
+
+        if (parent === null)
+        {
+            continue;
+        }
+
+        // The node has no child at that height already. Where it has, the branch found
+        // is the far part of that child's own line, past a node the trace did not find,
+        // and the tip belongs under that node: hung here it would sit a node too high
+        // (Turner 2012, Poropat 2023, Sen 2025, each with a wrong split for it).
+        let occupied = false;
+
+        for (const childId of parent.children)
+        {
+            let height: number | null = null;
+
+            for (const tip of document.tips)
+            {
+                height = tip.id === childId ? tip.y : height;
+            }
+
+            for (const node of document.nodes)
+            {
+                height = node.id === childId ? node.attachY ?? (node.y0 + node.y1) / 2 : height;
+            }
+
+            occupied = occupied || (height !== null && Math.abs(height - level) <= reach + glyph / 2);
+        }
+
+        if (occupied)
+        {
+            continue;
+        }
+
+        const reading = await ocr.recognize(cropAndScale(chooseSource(session, row), row.box, 3, scale, scale * document.profile.font.condensing), "text");
+        const label = cleanTaxonText(reading.text);
+        const match = chooseMatch(label.length > 0 ? label : null, names, knownNames, knownClades);
+
+        if (match === null || !match.accepted || match.source !== "list" || isNameHeld(document, match.name))
+        {
+            continue;
+        }
+
+        const tip: Tip = { id: createId(document, "t"), x: branch.box.x1, y: level, parent: parent.id, textLine: row.id, label, match, source: "traced", age: null, length: branch.box.x1 - parent.x };
+        document.tips.push(tip);
+        parent.children.push(tip.id);
+        sortChildren(document, parent);
+        row.role = "tip";
+        row.ocr = reading;
+        document.qc.push({ severity: "info", code: "named-tip-recovered", message: `tip ${tip.id} added under ${parent.id} for "${match.name}": a branch ends at its name and no tip was left there`, subject: tip.id });
+    }
+}
+
+/**
+ * Pairs the tips with their names by order where the names stand apart from the branch
+ * ends: beside a drawing of each taxon, say, some way from the tip and not at its height
+ * (Gomez 2024, where every name is set by a skull). Only when most tips of the tree are
+ * still unnamed, and enough rows elsewhere read as names: the tips from the top down
+ * then take the names from the top down, each name within a few rows of its tip.
+ *
+ * @param session - What the reading of the labels works with.
+ * @returns Resolves when the rows are read.
+ */
+async function pairLabelsInOrder(session: LabelReading): Promise<void>
+{
+    const { document, ocr, scale, names, knownNames, knownClades } = session;
+
+    const attached = collectAttachedTips(document);
+    const glyph = document.glyphHeight;
+    const unnamed = new Array<Tip>();
+    const held = new Set<string>();
+    const heldNames = new Set<string>();
+
+    for (const tip of document.tips)
+    {
+        if (!attached.has(tip.id))
+        {
+            continue;
+        }
+
+        if (tip.match !== null && tip.match.accepted)
+        {
+            heldNames.add(normalizeName(tip.match.name));
+
+            if (tip.textLine !== null)
+            {
+                held.add(tip.textLine);
+            }
+        }
+        else
+        {
+            unnamed.push(tip);
+        }
+    }
+
+    if (attached.size < 4 || 2 * unnamed.length < attached.size)
+    {
+        return;
+    }
+
+    const distant = new Array<DistantLabel>();
+
+    for (const row of document.textLines)
+    {
+        if (held.has(row.id) || row.frame !== undefined || row.glyphCount < 4 || !isLabelSized(row, glyph))
+        {
+            continue;
+        }
+
+        row.ocr ??= await ocr.recognize(cropAndScale(chooseSource(session, row), row.box, 3, scale), "text");
+        const label = cleanTaxonText(row.ocr.text);
+        const match = chooseMatch(label.length > 0 ? label : null, names, knownNames, knownClades);
+
+        // A clade's name printed on a branch reads as a name too, and comes near enough to
+        // a genus of the list to pass for it ("Brachiosauridae" for Brachiosaurus): a row
+        // with a family's or a higher ending names a tip only when the list has it so.
+        // The ending is looked for in the reading as it stands, whose first letter may be
+        // misread.
+        const clade = /(idae|inae|oidea|iformes)$/i.test(label) && match !== null && normalizeName(match.name) !== normalizeName(label);
+
+        if (match !== null && match.accepted && !clade && !heldNames.has(normalizeName(match.name)))
+        {
+            distant.push({ row, label, match });
+        }
+    }
+
+    if (2 * distant.length < unnamed.length)
+    {
+        return;
+    }
+
+    unnamed.sort(compareTipHeights);
+    distant.sort(compareDistantHeights);
+    const farthest = distantReach * glyph;
+    // A tip left without a name costs as much as the farthest pairing; a name passed
+    // over costs little, since rows that read as names are also clade names and notes.
+    const skipTip = farthest;
+    const skipRow = glyph;
+    const parentX = new Map<string, number>();
+
+    for (const node of document.nodes)
+    {
+        for (const child of node.children)
+        {
+            parentX.set(child, node.x);
+        }
+    }
+
+    const tipCount = unnamed.length;
+    const rowCount = distant.length;
+    const cost = new Float64Array((tipCount + 1) * (rowCount + 1));
+    const step = new Uint8Array((tipCount + 1) * (rowCount + 1));
+
+    // The cheapest way to pair the first tips with the first rows, in order; leaving a
+    // tip or a row out costs as much as the farthest pairing allowed.
+    for (let tipIndex = 0; tipIndex <= tipCount; tipIndex++)
+    {
+        for (let rowIndex = 0; rowIndex <= rowCount; rowIndex++)
+        {
+            const at = tipIndex * (rowCount + 1) + rowIndex;
+
+            if (tipIndex === 0 && rowIndex === 0)
+            {
+                continue;
+            }
+
+            let best = Infinity;
+            let how = 0;
+
+            if (tipIndex > 0 && cost[at - (rowCount + 1)] + skipTip < best)
+            {
+                best = cost[at - (rowCount + 1)] + skipTip;
+                how = 1;
+            }
+
+            if (rowIndex > 0 && cost[at - 1] + skipRow < best)
+            {
+                best = cost[at - 1] + skipRow;
+                how = 2;
+            }
+
+            if (tipIndex > 0 && rowIndex > 0)
+            {
+                const tip = unnamed[tipIndex - 1];
+                const { box } = distant[rowIndex - 1].row;
+                const apart = Math.abs((box.y0 + box.y1) / 2 - tip.y);
+
+                // The name may stand before the branch end, over a dashed stretch of the
+                // branch or where a drawing left it room, but not before the node the
+                // tip hangs from, where the clade names are.
+                const leftmost = parentX.get(tip.id) ?? tip.x - glyph;
+
+                if (apart <= farthest && box.x0 >= leftmost && cost[at - (rowCount + 1) - 1] + apart < best)
+                {
+                    best = cost[at - (rowCount + 1) - 1] + apart;
+                    how = 3;
+                }
+            }
+
+            cost[at] = best;
+            step[at] = how;
+        }
+    }
+
+    let tipIndex = tipCount;
+    let rowIndex = rowCount;
+    const pairs = new Array<[Tip, DistantLabel]>();
+
+    while (tipIndex > 0 || rowIndex > 0)
+    {
+        const how = step[tipIndex * (rowCount + 1) + rowIndex];
+
+        if (how === 3)
+        {
+            pairs.push([unnamed[tipIndex - 1], distant[rowIndex - 1]]);
+            tipIndex--;
+            rowIndex--;
+        }
+        else if (how === 1)
+        {
+            tipIndex--;
+        }
+        else
+        {
+            rowIndex--;
+        }
+    }
+
+    // Order is evidence only in a run of names: one or two pairings are as likely a stray
+    // row beside a stray tip (Hu 2009).
+    if (pairs.length < fewestInOrder)
+    {
+        return;
+    }
+
+    for (const [tip, found] of pairs)
+    {
+        const earlier = findTextLine(document, tip.textLine);
+
+        if (earlier !== undefined)
+        {
+            earlier.role = "unassigned";
+        }
+
+        // A loose tip that held the row gives it up.
+        for (const other of document.tips)
+        {
+            if (other.textLine === found.row.id)
+            {
+                other.textLine = null;
+                other.label = null;
+                other.match = null;
+            }
+        }
+
+        tip.textLine = found.row.id;
+        tip.label = found.label;
+        tip.match = found.match;
+        found.row.role = "tip";
+    }
+
+    const paired = pairs.length;
+
+    if (paired > 0)
+    {
+        document.qc.push({
+            severity: "info",
+            code: "labels-paired-in-order",
+            message: `${paired} tip(s) had no name beside them and were given the names that stand apart, in order from the top`,
+            subject: null,
+        });
+    }
+}
+
+/**
+ * Reads the label of each tip and matches it to a name.
+ *
+ * @param session - What the reading of the labels works with.
+ * @returns Resolves when they are read.
+ */
+async function readTipLabels(session: LabelReading): Promise<void>
+{
+    const { document, ocr, scale, names, knownNames, knownClades, progress, total } = session;
 
     const rowPitch = measureRowPitch(document);
 
     for (const tip of document.tips)
     {
         const line = findTextLine(document, tip.textLine);
-        done++;
+        session.done++;
 
         if (progress !== null)
         {
-            progress.report("Reading labels", done, total);
+            progress.report("Reading labels", session.done, total);
         }
 
         if (line !== undefined)
@@ -1838,12 +1916,12 @@ export async function readLabels(
             // The font profile describes the rows in the figure's frame; a row in a level frame
             // is read as it is.
             const condensing = line.frame === undefined ? document.profile.font.condensing : 1;
-            line.ocr = await ocr.recognize(cropAndScale(chooseSource(line), line.box, 3, scale, scale * condensing), "text");
+            line.ocr = await ocr.recognize(cropAndScale(chooseSource(session, line), line.box, 3, scale, scale * condensing), "text");
 
             // A name written in stacked letters is read from its letters set side by side.
             if (line.stack !== undefined)
             {
-                line.ocr = await ocr.recognize(composeStackedName(chooseSource(line), line.stack, scale), "text");
+                line.ocr = await ocr.recognize(composeStackedName(chooseSource(session, line), line.stack, scale), "text");
             }
 
             // A name set in several lines is read line by line and joined: the reader takes
@@ -1855,7 +1933,7 @@ export async function readLabels(
 
                 for (const part of line.lines)
                 {
-                    const reading = await ocr.recognize(cropAndScale(chooseSource(line), part, 3, scale, scale * condensing), "text");
+                    const reading = await ocr.recognize(cropAndScale(chooseSource(session, line), part, 3, scale, scale * condensing), "text");
 
                     words.push(reading.text);
                     confidence = Math.min(confidence, reading.confidence);
@@ -1871,7 +1949,7 @@ export async function readLabels(
             {
                 const margin = Math.round(0.75 * document.glyphHeight);
                 const wider = { x0: line.box.x0 - margin, y0: line.box.y0 - margin, x1: line.box.x1 + margin, y1: line.box.y1 + margin };
-                const again = await ocr.recognize(cropAndScale(chooseSource(line), wider, 3, scale, scale * condensing), "text");
+                const again = await ocr.recognize(cropAndScale(chooseSource(session, line), wider, 3, scale, scale * condensing), "text");
 
                 if (cleanTaxonText(again.text).length > 0)
                 {
@@ -1902,7 +1980,7 @@ export async function readLabels(
                 // reads the rows still free in its own way.
                 while (upper !== null && rows.length < 3)
                 {
-                    const reading = await ocr.recognize(cropAndScale(chooseSource(upper), upper.box, 3, scale, scale * condensing), "text");
+                    const reading = await ocr.recognize(cropAndScale(chooseSource(session, upper), upper.box, 3, scale, scale * condensing), "text");
                     joined = `${cleanTaxonText(reading.text)} ${joined}`.trim();
                     rows.push(upper);
                     readings.push(reading);
@@ -1928,7 +2006,7 @@ export async function readLabels(
 
             if (second !== null && tip.label !== null)
             {
-                second.ocr = await ocr.recognize(cropAndScale(chooseSource(second), second.box, 3, scale, scale * condensing), "text");
+                second.ocr = await ocr.recognize(cropAndScale(chooseSource(session, second), second.box, 3, scale, scale * condensing), "text");
                 const rest = cleanTaxonText(second.ocr.text);
                 const joined = `${tip.label} ${rest}`;
                 const joinedMatch = chooseMatch(joined, names, knownNames, knownClades);
@@ -1956,7 +2034,7 @@ export async function readLabels(
 
             if (after !== null && tip.label !== null && names.length > 0)
             {
-                const reading = await ocr.recognize(cropAndScale(chooseSource(after), after.box, 3, scale, scale * condensing), "text");
+                const reading = await ocr.recognize(cropAndScale(chooseSource(session, after), after.box, 3, scale, scale * condensing), "text");
                 const joined = `${tip.label} ${cleanTaxonText(reading.text)}`.trim();
                 const joinedMatch = chooseMatch(joined, names, knownNames, knownClades);
                 const firstName = tip.match !== null && tip.match.accepted ? normalizeName(tip.match.name) : null;
@@ -1973,11 +2051,21 @@ export async function readLabels(
             }
         }
     }
+}
 
-    // A reading that matches no name gets a second opinion, which replaces the first only when
-    // it does match one, and one that no first reading gave another tip: a label cut short
-    // reads as the tail of several names ("anosaurus"), and the second engine's cleaner reading
-    // of it would name a second tip Jingshanosaurus (Otero 2015).
+/**
+ * A reading that matches no name gets a second opinion, which replaces the first only when
+ * it does match one, and one that no first reading gave another tip: a label cut short
+ * reads as the tail of several names ("anosaurus"), and the second engine's cleaner reading
+ * of it would name a second tip Jingshanosaurus (Otero 2015).
+ *
+ * @param session - What the reading of the labels works with.
+ * @returns Resolves when they are read.
+ */
+async function readDoubtfulAgain(session: LabelReading): Promise<void>
+{
+    const { document, ocr, scale, names, knownNames, knownClades } = session;
+
     if (ocr.recognizeAgain !== undefined)
     {
         const taken = new Set<string>();
@@ -2000,7 +2088,7 @@ export async function readLabels(
             }
 
             const condensing = line.frame === undefined ? document.profile.font.condensing : 1;
-            const second = await ocr.recognizeAgain(cropAndScale(chooseSource(line), line.box, 3, scale, scale * condensing), "text");
+            const second = await ocr.recognizeAgain(cropAndScale(chooseSource(session, line), line.box, 3, scale, scale * condensing), "text");
             const label = cleanTaxonText(second.text);
             const match = chooseMatch(label.length > 0 ? label : null, names, knownNames, knownClades);
 
@@ -2013,27 +2101,31 @@ export async function readLabels(
             }
         }
     }
+}
 
-    // In order first: where the names of a whole figure stand apart, that pairs them all,
-    // and pairing some of them here would leave it too few to go by (Zanno 2009).
-    await pairLabelsInOrder();
-    await pairLabelsOverBranches();
-    await recoverNamedTips();
-    settleNameClashes();
+/**
+ * Reads the label of each node.
+ *
+ * @param session - What the reading of the labels works with.
+ * @returns Resolves when they are read.
+ */
+async function readNodeLabels(session: LabelReading): Promise<void>
+{
+    const { document, ocr, scale, names, knownNames, knownClades, progress, total } = session;
 
     for (const node of document.nodes)
     {
         const line = findTextLine(document, node.textLine);
-        done++;
+        session.done++;
 
         if (progress !== null)
         {
-            progress.report("Reading labels", done, total);
+            progress.report("Reading labels", session.done, total);
         }
 
         if (line !== undefined)
         {
-            const crop = cropAndScale(chooseSource(line), line.box, 3, scale);
+            const crop = cropAndScale(chooseSource(session, line), line.box, 3, scale);
             line.ocr = await ocr.recognize(crop, "digits");
             // A row at a node is a support value or a clade name. Read as a value, a name
             // comes out as the few of its letters that pass for digits ("Dryomorpha" as "00").
@@ -2071,7 +2163,7 @@ export async function readLabels(
 
         if (nameLine !== undefined)
         {
-            nameLine.ocr = await ocr.recognize(cropAndScale(chooseSource(nameLine), nameLine.box, 3, scale), "text");
+            nameLine.ocr = await ocr.recognize(cropAndScale(chooseSource(session, nameLine), nameLine.box, 3, scale), "text");
             const name = cleanTaxonText(nameLine.ocr.text);
             const clade = matchCladeName(name, knownClades);
             node.name = clade !== null ? clade.name : isBoxedCladeName(name, names, knownNames) ? name : null;
@@ -2085,6 +2177,43 @@ export async function readLabels(
             }
         }
     }
+}
+
+/**
+ * Reads every assigned text line with the OCR engine and fills in tip and node labels.
+ *
+ * @param document - Document updated in place.
+ * @param erased - Gray image with line art painted out.
+ * @param ocr - Engine to read crops with.
+ * @param scale - Upscaling factor for crops.
+ * @param names - Optional closed list to match tip labels against.
+ * @param progress - Receives a count per label read, or null.
+ * @param knownClades - Known clades, for mending the spelling of clade names.
+ * @returns Resolves when every label has been read.
+ */
+export async function readLabels(
+    document: ExtractionDocument,
+    erased: GrayImage,
+    ocr: OcrEngine,
+    scale: number,
+    names: Array<string>,
+    knownNames: Array<string>,
+    progress: ProgressReporter | null = null,
+    knownClades: Array<string> = [],
+): Promise<void>
+{
+    const session: LabelReading = { document, erased, ocr, scale, names, knownNames, knownClades, progress, framed: new Map<RotatedFrame, GrayImage>(), total: document.tips.length + document.nodes.length, done: 0 };
+
+    await readTipLabels(session);
+    await readDoubtfulAgain(session);
+
+    // In order first: where the names of a whole figure stand apart, that pairs them all,
+    // and pairing some of them here would leave it too few to go by (Zanno 2009).
+    await pairLabelsInOrder(session);
+    await pairLabelsOverBranches(session);
+    await recoverNamedTips(session);
+    settleNameClashes(session);
+    await readNodeLabels(session);
 }
 
 /**
