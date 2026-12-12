@@ -95,4 +95,35 @@ export function assignLeftoverNames(document: ExtractionDocument, names: Array<s
     {
         document.qc.push({ severity: "info", code: "leftover-names", message: `${paired} tip(s) paired with the remaining names by elimination; check them`, subject: null });
     }
+
+    // One tip and one name left, on a tree with as many tips as the list has names: the
+    // name is the tip's whatever was read there, or nothing was (Arcucci 2003 fig. 4,
+    // a name whose letters touch the names on both sides and make no row).
+    let last: Tip | null = null;
+    let unnamed = 0;
+
+    for (const tip of document.tips)
+    {
+        if (tip.match === null || !tip.match.accepted)
+        {
+            last = tip;
+            unnamed++;
+        }
+    }
+
+    // Not a tip with a line of the tree beyond its end at its height: that is a stub inside
+    // the tree, and the tip the name belongs to was not traced (Dyer 2023 fig. 21, a stub
+    // near the root given the last name, and eight splits wrong with it).
+    let outermost = true;
+
+    for (const vertical of last === null ? [] : document.verticals)
+    {
+        outermost = outermost && !(vertical.box.x0 > (last as Tip).x + 2 && vertical.box.y0 <= (last as Tip).y && vertical.box.y1 >= (last as Tip).y);
+    }
+
+    if (last !== null && outermost && unnamed === 1 && free.length === 1 && names.length === document.tips.length)
+    {
+        last.match = { name: free[0], similarity: 0, margin: 0, accepted: true, source: "list" };
+        document.qc.push({ severity: "warning", code: "last-name-given", message: `tip ${last.id} was given "${free[0]}", the one name of the list that no other tip holds; nothing read at the tip says so`, subject: last.id });
+    }
 }
