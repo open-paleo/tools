@@ -365,6 +365,18 @@ function countRimAt(measures: DiscMeasures, x: number, y: number, radius: number
 }
 
 /**
+ * Orders peaks, each a half-side or a count with its place, from the greatest down.
+ *
+ * @param first - One peak.
+ * @param second - Another.
+ * @returns Negative when the first is the greater.
+ */
+function comparePeaks(first: Array<number>, second: Array<number>): number
+{
+    return second[0] - first[0];
+}
+
+/**
  * Takes clumps of pies apart into their discs, and hands those it cannot to the sprawls.
  *
  * @param measures - The measures of the search.
@@ -413,11 +425,6 @@ function splitClumps(measures: DiscMeasures, discs: Array<LetteredBox>, clumps: 
             }
         }
 
-        function comparePeaks(first: Array<number>, second: Array<number>): number
-        {
-            return second[0] - first[0];
-        }
-
         peaks.sort(comparePeaks);
 
         const parts = new Array<LetteredBox>();
@@ -451,10 +458,6 @@ function splitClumps(measures: DiscMeasures, discs: Array<LetteredBox>, clumps: 
         // chain, none of them found and six tips lost with them).
         const known = [...radii].sort(compareNumbers);
         const typical = known[Math.floor(known.length / 2)];
-        function countRim(x: number, y: number): number
-        {
-            return countRimAt(measures, x, y, typical);
-        }
 
         if (parts.length < 2 || chained)
         {
@@ -469,7 +472,7 @@ function splitClumps(measures: DiscMeasures, discs: Array<LetteredBox>, clumps: 
                         continue;
                     }
 
-                    const met = countRim(x, y);
+                    const met = countRimAt(measures, x, y, typical);
 
                     if (2 * met >= bearings)
                     {
@@ -513,7 +516,7 @@ function splitClumps(measures: DiscMeasures, discs: Array<LetteredBox>, clumps: 
                 const partX = Math.round((part.box.x0 + part.box.x1 - 1) / 2);
                 const partY = Math.round((part.box.y0 + part.box.y1 - 1) / 2);
                 const reach = Math.round(0.4 * typical);
-                const before = countRim(partX, partY);
+                const before = countRimAt(measures, partX, partY, typical);
                 let best = before;
                 let bestX = partX;
                 let bestY = partY;
@@ -527,7 +530,7 @@ function splitClumps(measures: DiscMeasures, discs: Array<LetteredBox>, clumps: 
                 {
                     for (let x = partX - reach; x <= partX + reach; x += 2)
                     {
-                        const met = countRim(x, y);
+                        const met = countRimAt(measures, x, y, typical);
 
                         if (met > best)
                         {
@@ -570,7 +573,7 @@ function splitClumps(measures: DiscMeasures, discs: Array<LetteredBox>, clumps: 
                         continue;
                     }
 
-                    const met = countRim(x, y);
+                    const met = countRimAt(measures, x, y, typical);
 
                     if (4 * met >= 3 * bearings)
                     {
