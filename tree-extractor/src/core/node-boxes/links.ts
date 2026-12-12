@@ -4,8 +4,10 @@
 
 import type { RgbaImage } from "../types.ts";
 import type { BoxLink, LetteredBox } from "./boxes.ts";
-import { compareNumbers, measureRadius } from "./boxes.ts";
+import { measureRadius } from "./boxes.ts";
+import { compareNumbers } from "../raster.ts";
 import type { SurveyInk } from "./survey-ink.ts";
+import { MaskReader } from "../pixels.ts";
 
 /**
  * What the search for links reads, and the breadths of the lines it meets.
@@ -30,6 +32,11 @@ type LinkSearch = {
      * Dark pixels: lines and lettering.
      */
     dark: Uint8Array;
+
+    /**
+     * Reads the dark pixels.
+     */
+    pixels: MaskReader;
 
     /**
      * Colored pixels.
@@ -61,19 +68,6 @@ type LinkSearch = {
      */
     breadths: Array<number>;
 };
-
-/**
- * Whether a pixel is dark ink.
- *
- * @param search - What the search for links reads.
- * @param x - Column.
- * @param y - Row.
- * @returns True when it is.
- */
-function isDark(search: LinkSearch, x: number, y: number): boolean
-{
-    return x >= 0 && y >= 0 && x < search.width && y < search.height && search.dark[y * search.width + x] === 1;
-}
 
 /**
  * The lines that meet each box: dark ink just outside an edge that goes on away from it.
@@ -110,8 +104,8 @@ function addLineLinks(search: LinkSearch, lettered: LetteredBox): void
                 const farX = side === "left" ? box.x0 - far : side === "right" ? box.x1 - 1 + far : along;
                 const farY = side === "top" ? box.y0 - far : side === "bottom" ? box.y1 - 1 + far : along;
 
-                near = isDark(search, nearX, nearY);
-                beyond = isDark(search, farX, farY);
+                near = search.pixels.isSet(nearX, nearY);
+                beyond = search.pixels.isSet(farX, farY);
             }
 
             if (near && beyond && runStart < 0)
@@ -167,7 +161,7 @@ function addEndingLinks(search: LinkSearch, lettered: LetteredBox): void
                 const x = side === "left" ? box.x0 - out : side === "right" ? box.x1 - 1 + out : along;
                 const y = side === "top" ? box.y0 - out : side === "bottom" ? box.y1 - 1 + out : along;
 
-                near = isDark(search, x, y);
+                near = search.pixels.isSet(x, y);
             }
 
             if (near && runStart < 0)
@@ -220,10 +214,10 @@ function addRimLinks(search: LinkSearch, lettered: LetteredBox): void
     {
         const angle = (2 * Math.PI * step) / steps;
 
-        between[step] = isDark(search, Math.round(centerX + (radius + 7) * Math.cos(angle)), Math.round(centerY + (radius + 7) * Math.sin(angle))) ? 1 : 0;
+        between[step] = search.pixels.isSet(Math.round(centerX + (radius + 7) * Math.cos(angle)), Math.round(centerY + (radius + 7) * Math.sin(angle))) ? 1 : 0;
 
-        near[step] = isDark(search, Math.round(centerX + (radius + 3) * Math.cos(angle)), Math.round(centerY + (radius + 3) * Math.sin(angle))) ? 1 : 0;
-        far[step] = isDark(search, Math.round(centerX + (radius + 10) * Math.cos(angle)), Math.round(centerY + (radius + 10) * Math.sin(angle))) ? 1 : 0;
+        near[step] = search.pixels.isSet(Math.round(centerX + (radius + 3) * Math.cos(angle)), Math.round(centerY + (radius + 3) * Math.sin(angle))) ? 1 : 0;
+        far[step] = search.pixels.isSet(Math.round(centerX + (radius + 10) * Math.cos(angle)), Math.round(centerY + (radius + 10) * Math.sin(angle))) ? 1 : 0;
     }
 
     // Begin at a gap, so that a run across the first step is not cut in two.
@@ -418,7 +412,7 @@ function isInkNear(search: LinkSearch, x: number, y: number): boolean
     {
         for (let offsetX = -2; offsetX <= 2 && !inked; offsetX++)
         {
-            inked = isDark(search, x + offsetX, y + offsetY);
+            inked = search.pixels.isSet(x + offsetX, y + offsetY);
         }
     }
 
@@ -929,7 +923,7 @@ function linkBoxesToLines(search: LinkSearch, found: Array<LetteredBox>): void
                 {
                     const y = link.rim.y + way * step;
 
-                    if (isDark(search, link.at, y) || isDark(search, link.at - 1, y) || isDark(search, link.at + 1, y))
+                    if (search.pixels.isSet(link.at, y) || search.pixels.isSet(link.at - 1, y) || search.pixels.isSet(link.at + 1, y))
                     {
                         run = step;
                         gap = 0;
@@ -1036,7 +1030,7 @@ function siftRimLinks(search: LinkSearch, found: Array<LetteredBox>): void
 
             for (let step = 1; step <= 8 * usual && gap <= 3; step++)
             {
-                if (isDark(search, fromX + step * stepX, fromY + step * stepY))
+                if (search.pixels.isSet(fromX + step * stepX, fromY + step * stepY))
                 {
                     run++;
                     gap = run > 0 ? 0 : gap;
@@ -1198,7 +1192,7 @@ function siftRimLinks(search: LinkSearch, found: Array<LetteredBox>): void
                         const y = link.rim.y + step * stepY;
                         const outside = (x - centerX) * (x - centerX) + (y - centerY) * (y - centerY) > (reach + 2) * (reach + 2);
 
-                        if (!isDark(search, x, y))
+                        if (!search.pixels.isSet(x, y))
                         {
                             if (outside)
                             {
@@ -1374,7 +1368,7 @@ export function findBoxLinks(image: RgbaImage, ink: SurveyInk, smallDiscs: boole
     const { width, height, data } = image;
     const { dark, colored, solid, size } = ink;
     const breadths = new Array<number>();
-    const search: LinkSearch = { width, height, data, dark, colored, solid, size, smallDiscs, discSize, breadths };
+    const search: LinkSearch = { width, height, data, dark, pixels: new MaskReader(dark, width, height), colored, solid, size, smallDiscs, discSize, breadths };
 
     linkBoxesToLines(search, found);
     joinTouchingPies(found);

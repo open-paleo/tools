@@ -6,6 +6,7 @@
 import type { ExtractionDocument, QcIssue, RgbaImage, TextLine, Tip, TreeNode } from "../types.ts";
 import { createId, deleteTip } from "../edit.ts";
 import { discDarkest } from "./tones.ts";
+import { ToneReader } from "../pixels.ts";
 
 /**
  * Gives a tip to a name that stands under or over a named tip's name with a disc midway
@@ -417,17 +418,12 @@ export function joinLooseSisterTips(document: ExtractionDocument): Array<QcIssue
  */
 export function joinFrameEdgeTips(document: ExtractionDocument, image: RgbaImage): Array<QcIssue>
 {
-    const { width, height, data } = image;
+    const { width } = image;
     const glyph = document.glyphHeight;
     const thickness = Math.max(1, Math.round(document.profile.lineThickness));
     let joined = 0;
 
-    function isDark(x: number, y: number): boolean
-    {
-        const offset = 4 * (y * width + x);
-
-        return x >= 0 && y >= 0 && x < width && y < height && 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < discDarkest;
-    }
+    const pixels = new ToneReader(image, discDarkest);
 
     // Whether a wall stands between two heights at a column or a few pixels off it.
     function hasWall(x: number, top: number, bottom: number): boolean
@@ -438,7 +434,7 @@ export function joinFrameEdgeTips(document: ExtractionDocument, image: RgbaImage
 
             for (let y = top; whole && y <= bottom; y++)
             {
-                whole = isDark(column, y) || isDark(column + 1, y);
+                whole = pixels.isDark(column, y) || pixels.isDark(column + 1, y);
             }
 
             if (whole)

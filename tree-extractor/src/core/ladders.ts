@@ -6,6 +6,7 @@
 
 import type { ExtractionDocument, QcIssue, RgbaImage, Tip, TreeNode } from "./types.ts";
 import { createId, sortChildren } from "./edit.ts";
+import { ToneReader } from "./pixels.ts";
 
 /**
  * Darkest a line's ink is not: at or above this luminance a pixel is ground.
@@ -40,18 +41,12 @@ function readLevel(child: Tip | TreeNode): number
  */
 export function splitLadderNodes(document: ExtractionDocument, image: RgbaImage): Array<QcIssue>
 {
-    const { width, height, data } = image;
     const glyph = document.glyphHeight;
     const thickness = Math.max(1, Math.round(document.profile.lineThickness));
     const slack = thickness + 2;
     let added = 0;
 
-    function isInk(x: number, y: number): boolean
-    {
-        const offset = 4 * (y * width + x);
-
-        return x >= 0 && y >= 0 && x < width && y < height && 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < lineDarkest;
-    }
+    const pixels = new ToneReader(image, lineDarkest);
 
     for (const node of [...document.nodes])
     {
@@ -97,10 +92,10 @@ export function splitLadderNodes(document: ExtractionDocument, image: RgbaImage)
 
                     for (let y = from; y <= to && whole; y++)
                     {
-                        whole = isInk(x, y);
+                        whole = pixels.isDark(x, y);
                     }
 
-                    if (!whole || isInk(x, from - slack - 2) || isInk(x, to + slack + 2))
+                    if (!whole || pixels.isDark(x, from - slack - 2) || pixels.isDark(x, to + slack + 2))
                     {
                         continue;
                     }
@@ -123,12 +118,12 @@ export function splitLadderNodes(document: ExtractionDocument, image: RgbaImage)
                         let left = x;
                         let right = x;
 
-                        while (x - left <= 6 * thickness && isInk(left - 1, y))
+                        while (x - left <= 6 * thickness && pixels.isDark(left - 1, y))
                         {
                             left--;
                         }
 
-                        while (right - x <= 6 * thickness && isInk(right + 1, y))
+                        while (right - x <= 6 * thickness && pixels.isDark(right + 1, y))
                         {
                             right++;
                         }

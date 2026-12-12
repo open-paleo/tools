@@ -5,6 +5,7 @@
 
 import type { Box, Mask, Point, Segment } from "./types.ts";
 import { createDirectionalRunMask, findConnectedComponents } from "./raster.ts";
+import { MaskReader } from "./pixels.ts";
 
 /**
  * The segments found in a mask.
@@ -2859,10 +2860,7 @@ export function dropRimSegments(horizontals: Array<Segment>, ink: Mask, glyph: n
     const { width, height, data } = ink;
     let dropped = 0;
 
-    function isInk(x: number, y: number): boolean
-    {
-        return x >= 0 && y >= 0 && x < width && y < height && data[y * width + x] === 1;
-    }
+    const pixels = new MaskReader(data, width, height);
 
     // How far the hollow runs from a point one way, to the ink that ends it; -1 with none
     // within three glyphs.
@@ -2870,7 +2868,7 @@ export function dropRimSegments(horizontals: Array<Segment>, ink: Mask, glyph: n
     {
         for (let step = 0; step <= 3 * glyph; step++)
         {
-            if (isInk(x + step * stepX, y + step * stepY))
+            if (pixels.isSet(x + step * stepX, y + step * stepY))
             {
                 return step;
             }
@@ -2887,12 +2885,12 @@ export function dropRimSegments(horizontals: Array<Segment>, ink: Mask, glyph: n
         let through = 0;
 
         // To the rim's ink within the box, which holds the arc's rise too, and through it.
-        while (y >= segment.box.y0 && y < segment.box.y1 && !isInk(x, y))
+        while (y >= segment.box.y0 && y < segment.box.y1 && !pixels.isSet(x, y))
         {
             y += way;
         }
 
-        while (through <= thickness + 4 && isInk(x, y))
+        while (through <= thickness + 4 && pixels.isSet(x, y))
         {
             y += way;
             through++;
@@ -2967,10 +2965,7 @@ export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segm
     let highest = 0;
     let drawn = 0;
 
-    function isInk(x: number, y: number): boolean
-    {
-        return x >= 0 && y >= 0 && x < width && y < height && data[y * width + x] === 1;
-    }
+    const pixels = new MaskReader(data, width, height);
 
     // How far the hollow runs from a point one way, to the ink that ends it; -1 with none
     // within two glyphs.
@@ -2978,7 +2973,7 @@ export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segm
     {
         for (let step = 0; step <= 2 * glyph; step++)
         {
-            if (isInk(x + step * stepX, y + step * stepY))
+            if (pixels.isSet(x + step * stepX, y + step * stepY))
             {
                 return step;
             }
@@ -3000,7 +2995,7 @@ export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segm
     {
         const across = measureHollow(start, level, 1, 0);
 
-        if (isInk(start, level) || across < 0.4 * glyph || across > 2 * glyph)
+        if (pixels.isSet(start, level) || across < 0.4 * glyph || across > 2 * glyph)
         {
             return false;
         }
@@ -3064,7 +3059,7 @@ export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segm
 
             for (let y = level + way * ((way < 0 ? up : down) + 1); joined && (way < 0 ? y >= middle : y <= middle); y += way)
             {
-                joined = isInk(center, y) || isInk(center - 1, y) || isInk(center + 1, y) || isInk(center - 2, y) || isInk(center + 2, y);
+                joined = pixels.isSet(center, y) || pixels.isSet(center - 1, y) || pixels.isSet(center + 1, y) || pixels.isSet(center - 2, y) || pixels.isSet(center + 2, y);
             }
 
             if (!joined)
@@ -3111,7 +3106,7 @@ export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segm
         let start = stem.box.x1 - 2;
 
         // Past the ring's near side, into the hollow.
-        while (start <= stem.box.x1 + thickness + 4 && isInk(start, level))
+        while (start <= stem.box.x1 + thickness + 4 && pixels.isSet(start, level))
         {
             start++;
         }
@@ -3135,7 +3130,7 @@ export function drawRingNodes(verticals: Array<Segment>, horizontals: Array<Segm
                 let start = upright.box.x1 - 1;
 
                 // From the upright's own ink through the ring's near side, into the hollow.
-                while (start <= upright.box.x1 + thickness + 4 && isInk(start, level))
+                while (start <= upright.box.x1 + thickness + 4 && pixels.isSet(start, level))
                 {
                     start++;
                 }

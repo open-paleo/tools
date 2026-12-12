@@ -6,6 +6,7 @@
 import type { BranchRecord, ExtractionDocument, QcIssue, RgbaImage, Segment, TextLine, Tip, TreeNode } from "../types.ts";
 import { createId } from "../edit.ts";
 import { stubColored, stubDarkest } from "./tones.ts";
+import { ToneReader } from "../pixels.ts";
 
 /**
  * Gives a tip to a name that stands beside a node's upright with only the mark of its
@@ -773,17 +774,12 @@ export function recoverStubTips(document: ExtractionDocument, image: RgbaImage):
  */
 export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaImage): Array<QcIssue>
 {
-    const { width, height, data } = image;
+    const { width } = image;
     const glyph = document.glyphHeight;
     const thickness = Math.max(1, Math.round(document.profile.lineThickness));
     let made = 0;
 
-    function isInk(x: number, y: number): boolean
-    {
-        const offset = 4 * (y * width + x);
-
-        return x >= 0 && y >= 0 && x < width && y < height && 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < stubDarkest;
-    }
+    const pixels = new ToneReader(image, stubDarkest);
 
     // Where the stub that leaves a column at a height ends, or -1 when it is under half a
     // glyph long.
@@ -793,7 +789,7 @@ export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaI
     {
         let end = column;
 
-        while (end < width && (isInk(end, y) || isInk(end, y - 1) || isInk(end, y + 1) || isInk(end, y - 2) || isInk(end, y + 2) || isInk(end, y - 3) || isInk(end, y + 3)))
+        while (end < width && (pixels.isDark(end, y) || pixels.isDark(end, y - 1) || pixels.isDark(end, y + 1) || pixels.isDark(end, y - 2) || pixels.isDark(end, y + 2) || pixels.isDark(end, y - 3) || pixels.isDark(end, y + 3)))
         {
             end++;
         }
@@ -809,12 +805,12 @@ export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaI
 
         for (let offset = 0; offset <= reach; offset += 3)
         {
-            if (isInk(column, y - offset))
+            if (pixels.isDark(column, y - offset))
             {
                 return findStubEnd(column, y - offset);
             }
 
-            if (isInk(column, y + offset))
+            if (pixels.isDark(column, y + offset))
             {
                 return findStubEnd(column, y + offset);
             }
@@ -866,7 +862,7 @@ export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaI
 
                 for (let y = Math.min(other, middle) + 3; y <= Math.max(other, middle) - 3 && whole; y++)
                 {
-                    whole = isInk(x, y);
+                    whole = pixels.isDark(x, y);
                 }
 
                 const end = whole ? findStubEnd(x, middle) : -1;
@@ -895,7 +891,7 @@ export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaI
 
                 for (let y = Math.min(Math.min(other, middle) + radius, gapTop); y <= Math.max(Math.max(other, middle) - radius, gapBottom) && whole; y++)
                 {
-                    whole = isInk(x, y);
+                    whole = pixels.isDark(x, y);
                 }
 
                 let ownStub = -1;
@@ -913,11 +909,11 @@ export function recoverSisterStubTips(document: ExtractionDocument, image: RgbaI
                 // 2025, fig. 32), and the letters of a time scale run on (Maidment 2020).
                 const upper = Math.min(other, middle) - Math.round(glyph / 3) - thickness - 2;
                 const lower = Math.max(other, middle) + Math.round(glyph / 3) + thickness + 2;
-                let bracket = !isInk(x, upper) && !isInk(x, lower);
+                let bracket = !pixels.isDark(x, upper) && !pixels.isDark(x, lower);
 
                 for (let before = x - thickness - 2; before >= x - glyph / 2 && bracket; before--)
                 {
-                    bracket = !isInk(before, middle) && !isInk(before, other);
+                    bracket = !pixels.isDark(before, middle) && !pixels.isDark(before, other);
                 }
 
                 if (ownStub >= 0 && otherStub >= 0 && bracket)

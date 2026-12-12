@@ -7,6 +7,7 @@
 
 import type { Box, Mask, Point, RgbaImage } from "./types.ts";
 import { findConnectedComponents } from "./raster.ts";
+import { paintBlock } from "./pixels.ts";
 
 /**
  * What redrawing the square markers did.
@@ -199,22 +200,6 @@ export function drawSquareMarkers(image: RgbaImage, threshold: number, typeHeigh
 
     const drawn = new Uint8ClampedArray(data);
 
-    function paint(x0: number, y0: number, x1: number, y1: number, value: number): void
-    {
-        for (let y = Math.max(0, y0); y < Math.min(height, y1); y++)
-        {
-            for (let x = Math.max(0, x0); x < Math.min(width, x1); x++)
-            {
-                const offset = 4 * (y * width + x);
-
-                drawn[offset] = value;
-                drawn[offset + 1] = value;
-                drawn[offset + 2] = value;
-                drawn[offset + 3] = 255;
-            }
-        }
-    }
-
     let redrawn = 0;
     const ends = new Array<Point>();
 
@@ -232,10 +217,10 @@ export function drawSquareMarkers(image: RgbaImage, threshold: number, typeHeigh
 
         // The square with its outline, three pixels round it; the name begins a pixel or
         // two farther on.
-        paint(box.x0 - 3, box.y0 - 3, box.x1 + 3, box.y1 + 3, 255);
+        paintBlock(drawn, width, height, box.x0 - 3, box.y0 - 3, box.x1 + 3, box.y1 + 3, 255);
         // The branch ends short of the square's far side: run on to it, it stands two
         // pixels from the name, and the upright of a first letter is taken for a node's line.
-        paint(box.x0 - 14, rows[index] - half, box.x1 - 4, rows[index] - half + breadths[index], 0);
+        paintBlock(drawn, width, height, box.x0 - 14, rows[index] - half, box.x1 - 4, rows[index] - half + breadths[index], 0);
         ends.push({ x: box.x1 - 4, y: rows[index] });
     }
 

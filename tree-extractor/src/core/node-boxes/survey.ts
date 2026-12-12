@@ -4,7 +4,7 @@
 
 import type { RgbaImage } from "../types.ts";
 import type { LetteredBox, BoxSurvey } from "./boxes.ts";
-import { compareNumbers } from "./boxes.ts";
+import { compareNumbers } from "../raster.ts";
 import type { SurveyInk } from "./survey-ink.ts";
 import { prepareSurveyInk } from "./survey-ink.ts";
 import { findBareInk } from "./bare-ink.ts";

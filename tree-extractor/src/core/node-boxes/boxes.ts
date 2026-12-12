@@ -141,18 +141,6 @@ export type BoxSurvey = {
 };
 
 /**
- * Orders numbers ascending.
- *
- * @param first - A number.
- * @param second - Another.
- * @returns Negative, zero or positive.
- */
-export function compareNumbers(first: number, second: number): number
-{
-    return first - second;
-}
-
-/**
  * Measures the radius of a disc from the square it was found in. A disc is a little larger
  * than that square: the square that opened the ink does not reach into the ends of a
  * circle's diameters.

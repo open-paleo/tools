@@ -6,6 +6,7 @@
  */
 
 import type { Box, RgbaImage } from "./types.ts";
+import { MaskReader } from "./pixels.ts";
 
 /**
  * What erasing a hatched band did.
@@ -108,10 +109,7 @@ export function eraseHatchedBand(image: RgbaImage): HatchResult
         dark[index] = 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < darkestStroke ? 1 : 0;
     }
 
-    function isDark(x: number, y: number): boolean
-    {
-        return x >= 0 && y >= 0 && x < width && y < height && dark[y * width + x] === 1;
-    }
+    const pixels = new MaskReader(dark, width, height);
 
     // Tells whether a pixel lies on a thin straight stroke of a slant: ink for a stretch
     // both ways along the slant, and white within a few pixels across it.
@@ -126,7 +124,7 @@ export function eraseHatchedBand(image: RgbaImage): HatchResult
             const atX = Math.round(x + step * alongX);
             const atY = Math.round(y + step * alongY);
 
-            if (!isDark(atX, atY) && !isDark(level ? atX : atX - 1, level ? atY - 1 : atY) && !isDark(level ? atX : atX + 1, level ? atY + 1 : atY))
+            if (!pixels.isSet(atX, atY) && !pixels.isSet(level ? atX : atX - 1, level ? atY - 1 : atY) && !pixels.isSet(level ? atX : atX + 1, level ? atY + 1 : atY))
             {
                 return false;
             }
@@ -136,7 +134,7 @@ export function eraseHatchedBand(image: RgbaImage): HatchResult
 
         for (const way of [-1, 1])
         {
-            for (let step = 1; step <= 9 && isDark(Math.round(x - way * step * alongY), Math.round(y + way * step * alongX)); step++)
+            for (let step = 1; step <= 9 && pixels.isSet(Math.round(x - way * step * alongY), Math.round(y + way * step * alongX)); step++)
             {
                 across++;
             }
@@ -333,7 +331,7 @@ export function eraseHatchedBand(image: RgbaImage): HatchResult
 
             for (let aside = -2; aside <= 2 && !inked && x >= left && x <= right && y >= top && y <= bottom; aside++)
             {
-                inked = isDark(Math.round(x + aside * acrossX), Math.round(y + aside * acrossY));
+                inked = pixels.isSet(Math.round(x + aside * acrossX), Math.round(y + aside * acrossY));
             }
 
             if (inked)
@@ -420,7 +418,7 @@ export function eraseHatchedBand(image: RgbaImage): HatchResult
             return;
         }
 
-        const crossed = (isDark(firstX, firstY) && isDark(secondX, secondY)) || (isDark(otherFirstX, otherFirstY) && isDark(otherSecondX, otherSecondY));
+        const crossed = (pixels.isSet(firstX, firstY) && pixels.isSet(secondX, secondY)) || (pixels.isSet(otherFirstX, otherFirstY) && pixels.isSet(otherSecondX, otherSecondY));
 
         if (crossed)
         {
@@ -481,7 +479,7 @@ export function eraseHatchedBand(image: RgbaImage): HatchResult
 
             for (let y = frameTop; y <= frameBottom; y++)
             {
-                here += isDark(x, y) ? 1 : 0;
+                here += pixels.isSet(x, y) ? 1 : 0;
             }
 
             if (here > inked)
@@ -511,7 +509,7 @@ export function eraseHatchedBand(image: RgbaImage): HatchResult
 
             for (let x = frameLeft; x <= frameRight; x++)
             {
-                here += isDark(x, y) ? 1 : 0;
+                here += pixels.isSet(x, y) ? 1 : 0;
             }
 
             if (here > inked)

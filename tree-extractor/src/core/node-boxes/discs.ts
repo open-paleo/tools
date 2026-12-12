@@ -4,9 +4,11 @@
 
 import type { Box, RgbaImage } from "../types.ts";
 import type { LetteredBox } from "./boxes.ts";
-import { compareNumbers, measureRadius } from "./boxes.ts";
+import { measureRadius } from "./boxes.ts";
+import { compareNumbers } from "../raster.ts";
 import type { SurveyInk } from "./survey-ink.ts";
 import { darkest, sameColor, sumMask, sumOver, openMask } from "./survey-ink.ts";
+import { MaskReader } from "../pixels.ts";
 
 /**
  * The boxes and discs found on a figure, before their lines are looked for.
@@ -203,9 +205,9 @@ type DiscMeasures = {
     height: number;
 
     /**
-     * Dark pixels: lines and lettering.
+     * Reads the dark pixels: lines and lettering.
      */
-    dark: Uint8Array;
+    pixels: MaskReader;
 
     /**
      * Side of the square that boxes are opened with.
@@ -344,14 +346,6 @@ function isKnownRadius(radii: Array<number>, radius: number): boolean
  */
 function countRimAt(measures: DiscMeasures, x: number, y: number, radius: number): number
 {
-    const { width, height, dark } = measures;
-
-    // Whether a pixel is dark ink.
-    function isDark(x: number, y: number): boolean
-    {
-        return x >= 0 && y >= 0 && x < width && y < height && dark[y * width + x] === 1;
-    }
-
     let met = 0;
 
     for (let bearing = 0; bearing < bearings; bearing++)
@@ -361,7 +355,7 @@ function countRimAt(measures: DiscMeasures, x: number, y: number, radius: number
 
         for (let offset = -3; offset <= 1 && !dark; offset++)
         {
-            dark = isDark(Math.round(x + (radius + offset) * Math.cos(angle)), Math.round(y + (radius + offset) * Math.sin(angle)));
+            dark = measures.pixels.isSet(Math.round(x + (radius + offset) * Math.cos(angle)), Math.round(y + (radius + offset) * Math.sin(angle)));
         }
 
         met += dark ? 1 : 0;
@@ -857,7 +851,7 @@ export function findBoxesAndDiscs(image: RgbaImage, ink: SurveyInk, smallDiscs: 
         slightest = Math.min(slightest, radius);
     }
 
-    const measures: DiscMeasures = { width, height, dark, size, round, opening, radii, widest, slightest, smallDiscs };
+    const measures: DiscMeasures = { width, height, pixels: new MaskReader(dark, width, height), size, round, opening, radii, widest, slightest, smallDiscs };
 
     // A small pie may fail the tests of a disc by its shape alone: a dark sector cut out of
     // it, or the corners that a disc of a dozen pixels fills when opened. Its outline is a

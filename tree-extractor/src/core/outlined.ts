@@ -7,6 +7,7 @@
 
 import type { Box, Mask, RgbaImage } from "./types.ts";
 import { findConnectedComponents } from "./raster.ts";
+import { paintBlock } from "./pixels.ts";
 
 /**
  * What redrawing the outlined bars did.
@@ -199,30 +200,14 @@ export function drawOutlinedBranches(image: RgbaImage, threshold: number): Outli
 
     const drawn = new Uint8ClampedArray(data);
 
-    function paint(x0: number, y0: number, x1: number, y1: number, value: number): void
-    {
-        for (let y = Math.max(0, y0); y < Math.min(height, y1); y++)
-        {
-            for (let x = Math.max(0, x0); x < Math.min(width, x1); x++)
-            {
-                const offset = 4 * (y * width + x);
-
-                drawn[offset] = value;
-                drawn[offset + 1] = value;
-                drawn[offset + 2] = value;
-                drawn[offset + 3] = 255;
-            }
-        }
-    }
-
     for (let index = 0; index < bars.length; index++)
     {
         const bar = bars[index];
         const middle = Math.round((bar.y0 + bar.y1 - 1) / 2);
         const half = Math.floor(breadths[index] / 2);
 
-        paint(bar.x0 + 5, bar.y0 - 1, bar.x1, bar.y1 + 1, 255);
-        paint(bar.x0, middle - half, bar.x1 + 3, middle - half + breadths[index], 0);
+        paintBlock(drawn, width, height, bar.x0 + 5, bar.y0 - 1, bar.x1, bar.y1 + 1, 255);
+        paintBlock(drawn, width, height, bar.x0, middle - half, bar.x1 + 3, middle - half + breadths[index], 0);
     }
 
     return { image: { width, height, data: drawn }, bars: bars.length };

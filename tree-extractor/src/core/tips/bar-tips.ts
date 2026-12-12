@@ -6,6 +6,7 @@
 import type { ExtractionDocument, QcIssue, RgbaImage, TextLine, Tip } from "../types.ts";
 import { createId } from "../edit.ts";
 import { barContrast, stubDarkest } from "./tones.ts";
+import { ToneReader } from "../pixels.ts";
 
 /**
  * Carries a tip through a colored bar to the name beyond it. From the end of each branch
@@ -170,25 +171,20 @@ export function carryTipsThroughBars(document: ExtractionDocument, image: RgbaIm
  */
 export function recoverRoundedEndTips(document: ExtractionDocument, image: RgbaImage): Array<QcIssue>
 {
-    const { width, height, data } = image;
+    const { width } = image;
     const glyph = document.glyphHeight;
     const reach = Math.round(0.6 * glyph);
     const thickness = Math.max(1, Math.round(document.profile.lineThickness));
     let made = 0;
 
-    function isInk(x: number, y: number): boolean
-    {
-        const offset = 4 * (y * width + x);
-
-        return x >= 0 && y >= 0 && x < width && y < height && 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2] < stubDarkest;
-    }
+    const pixels = new ToneReader(image, stubDarkest);
 
     // Whether a column holds ink between two heights.
     function isInkedBetween(x: number, from: number, to: number): boolean
     {
         for (let y = Math.min(from, to) - 2; y <= Math.max(from, to) + 2; y++)
         {
-            if (isInk(x, y))
+            if (pixels.isDark(x, y))
             {
                 return true;
             }
@@ -202,7 +198,7 @@ export function recoverRoundedEndTips(document: ExtractionDocument, image: RgbaI
     {
         let end = column;
 
-        while (end < width && (isInk(end, y) || isInk(end, y - 1) || isInk(end, y + 1)))
+        while (end < width && (pixels.isDark(end, y) || pixels.isDark(end, y - 1) || pixels.isDark(end, y + 1)))
         {
             end++;
         }
@@ -244,7 +240,7 @@ export function recoverRoundedEndTips(document: ExtractionDocument, image: RgbaI
 
                 for (let x = column; x <= column + reach + 2 && stubStart < 0; x++)
                 {
-                    const runEnd = isInk(x, y) ? findRunEnd(x, y) : x;
+                    const runEnd = pixels.isDark(x, y) ? findRunEnd(x, y) : x;
 
                     if (runEnd - x >= 0.5 * glyph)
                     {

@@ -5,7 +5,7 @@
 
 import type { Box, RgbaImage } from "../types.ts";
 import type { BoxLink, BoxSurvey, LetteredBox } from "./boxes.ts";
-import { compareNumbers } from "./boxes.ts";
+import { compareNumbers } from "../raster.ts";
 import { darkest, darkestTinted, darkChroma, prepareSurveyInk } from "./survey-ink.ts";
 import { surveyBoxes } from "./survey.ts";
 import { LinePen } from "./line-pen.ts";
