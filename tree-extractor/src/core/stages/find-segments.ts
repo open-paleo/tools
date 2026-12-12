@@ -113,29 +113,142 @@ function findNextSegmentNumber(segments: Array<Segment>): number
 }
 
 /**
- * Finds the segments of the tree's lines.
- *
- * @param prepared - The image made ready.
- * @param masks - The masks of its ink.
- * @param parameters - The thresholds of the run.
- * @param recordStep - Records the time a step took.
- * @returns The segments and what was measured on the way.
+ * What the search for segments works with.
  */
-export function findSegments(prepared: PreparedImage, masks: PreparedMasks, parameters: Parameters, recordStep: StepRecorder): FoundSegments
-{
-    const { image, quarterTurns, slantedFigure, boxed, squared } = prepared;
-    const { textInk, runInk, lineInk, glyphMask, markers, paleMarkers, knownLines, glyphHeight, roughLines } = masks;
+type SegmentSearch = {
+    /**
+     * The image made ready.
+     */
+    prepared: PreparedImage;
 
-    // The shortest run that counts as a line must exceed the line thickness, or a thick vertical
-    // reads as a stack of short horizontal runs and glues every branch it touches into one blob.
-    // The estimate counts the runs of ink down the columns, where a tree's level branches
-    // outnumber everything. A tree of a few tips on long uprights with short stubs has
-    // little level line, and the typical run is then an upright's length (Prieto-Marquez
-    // 2011, five tips: 432 pixels, and nothing was a line). Where the estimate is several
-    // letters tall, the lines are measured across the uprights instead.
-    const levelThickness = estimateLineThickness(lineInk);
-    const thickness = levelThickness > 3 * glyphHeight ? Math.min(levelThickness, estimateLineThickness(transposeMask(lineInk))) : levelThickness;
-    const minHorizontalRun = Math.max(parameters.minHorizontalRun, 2 * thickness);
+    /**
+     * The masks of its ink.
+     */
+    masks: PreparedMasks;
+
+    /**
+     * The thresholds of the run.
+     */
+    parameters: Parameters;
+
+    /**
+     * Thickness of the lines in pixels.
+     */
+    thickness: number;
+
+    /**
+     * Shortest run of ink that is a branch.
+     */
+    minHorizontalRun: number;
+};
+
+/**
+ * The line art made whole, and what was found on the way.
+ */
+type MendedLineArt = {
+    /**
+     * Discs on nodes too small to be told from letters by the text finder.
+     */
+    smallDiscs: Array<Box>;
+
+    /**
+     * All dark ink, fat shapes and lettering with it.
+     */
+    everyInk: Mask;
+
+    /**
+     * The line ink with the lines drawn through discs, marks and numbers.
+     */
+    lineArt: Mask;
+
+    /**
+     * The ink a run's thickness is judged on, mended in the same way.
+     */
+    inkForRuns: Mask;
+
+    /**
+     * Chains of marks along branches.
+     */
+    markChains: Array<Box>;
+
+    /**
+     * How many hollow bars were drawn as lines.
+     */
+    hollowDrawn: number;
+};
+
+/**
+ * How thick the thickest lines are, and how short an upright may be.
+ */
+type RunMeasures = {
+    /**
+     * Thickness of the thickest lines in pixels.
+     */
+    thickest: number;
+
+    /**
+     * Shortest run of ink that is an upright.
+     */
+    minVerticalRun: number;
+};
+
+/**
+ * The rough rows of text that lines are clipped at.
+ */
+type ClippingRows = {
+    /**
+     * The rows, widened by a glyph on each side.
+     */
+    textRows: Array<Box>;
+
+    /**
+     * The rows where their letters stand.
+     */
+    letterRows: Array<Box>;
+
+    /**
+     * The letters' rows, widened by a glyph on each side.
+     */
+    reachRows: Array<Box>;
+
+    /**
+     * The rows as found.
+     */
+    labelRows: Array<Box>;
+};
+
+/**
+ * What was dropped from the segments as no part of the tree.
+ */
+type StrayFinds = {
+    /**
+     * The strips of a time chart that were set aside, with its axis.
+     */
+    chartStrips: ChartStripFind;
+
+    /**
+     * Notes on what was dropped.
+     */
+    frameIssues: Array<QcIssue>;
+
+    /**
+     * The outlines of hollow bars read as one branch.
+     */
+    hollowOutlines: Array<Box>;
+};
+
+/**
+ * Makes the line art whole where discs, marks, numbers and hollow bars break the lines.
+ * The rough rows that begin with a disc or a chain of marks are made to begin after it.
+ *
+ * @param search - What the search for segments works with.
+ * @returns The mended inks and what was found.
+ */
+function mendLineArt(search: SegmentSearch): MendedLineArt
+{
+    const { image } = search.prepared;
+    const { textInk, runInk, lineInk, glyphHeight, roughLines } = search.masks;
+    const { parameters, thickness } = search;
 
     // A numbered disc over a junction cuts the branches there; a cross painted through it, in
     // the copy the segments are taken from, lets them run on.
@@ -255,13 +368,29 @@ export function findSegments(prepared: PreparedImage, masks: PreparedMasks, para
     // A range drawn as a hollow bar is drawn as a line, in both inks alike.
     const hollowDrawn = drawHollowBars(lineArt, thickness, Math.round(0.8 * glyphHeight), 3 * glyphHeight);
     drawHollowBars(inkForRuns, thickness, Math.round(0.8 * glyphHeight), 3 * glyphHeight);
-    const probe = extractSegments(lineArt, minHorizontalRun, Number.MAX_SAFE_INTEGER);
-    recordStep("segments, before");
+
+    return { smallDiscs, everyInk, lineArt, inkForRuns, markChains, hollowDrawn };
+}
+
+/**
+ * Measures the thickest lines and the shortest upright from a first pass of segments.
+ *
+ * @param search - What the search for segments works with.
+ * @param lineArt - The mended line art.
+ * @param probe - The level segments of the first pass.
+ * @returns The two measures.
+ */
+function measureRuns(search: SegmentSearch, lineArt: Mask, probe: Array<Segment>): RunMeasures
+{
+    const { quarterTurns, boxed } = search.prepared;
+    const { glyphHeight } = search.masks;
+    const { parameters, thickness } = search;
+
     const thicknesses = new Array<number>();
 
     // Only long pieces count: a silhouette or a box is a blob of wide runs, not a thick line,
     // and would push the shortest vertical run past the figure's own node connectors.
-    for (const segment of probe.horizontals)
+    for (const segment of probe)
     {
         const width = segment.box.x1 - segment.box.x0;
         const height = segment.box.y1 - segment.box.y0;
@@ -288,9 +417,19 @@ export function findSegments(prepared: PreparedImage, masks: PreparedMasks, para
     const longestNeeded = Math.max(parameters.minVerticalRun, 2 * thickness, Math.round(1.5 * thickest) + 1);
     const minVerticalRun = Number.isFinite(boxed.shortestUpright) && quarterTurns === 0 ? Math.min(longestNeeded, Math.max(parameters.minVerticalRun, 2 * thickness, Math.floor(boxed.shortestUpright) - 2)) : longestNeeded;
 
-    // A support label drawn over a branch with a white background box can hide up to its own
-    // width of line; horizontal pieces are rejoined across that much, verticals across far less.
-    const reach = Math.round(parameters.labelReach * glyphHeight);
+    return { thickest, minVerticalRun };
+}
+
+/**
+ * Finds the rows of label text that line art is clipped out of.
+ *
+ * @param search - What the search for segments works with.
+ * @param markChains - Chains of marks along branches.
+ * @returns The rows.
+ */
+function findClippingRows(search: SegmentSearch, markChains: Array<Box>): ClippingRows
+{
+    const { textInk, lineInk, glyphMask, markers, paleMarkers, knownLines, glyphHeight, roughLines } = search.masks;
 
     // Rows of label text, widened by a glyph on each side because a first letter that touches
     // its branch is often missing from the rough pass. Line art is clipped out of them. Short rows
@@ -356,23 +495,19 @@ export function findSegments(prepared: PreparedImage, masks: PreparedMasks, para
         }
     }
 
-    const { horizontals, verticals: allVerticals, bridgedGaps } = extractSegments(
-        lineArt,
-        minHorizontalRun,
-        minVerticalRun,
-        reach,
-        Math.round(1.2 * glyphHeight),
-        inkForRuns,
-        glyphHeight,
-        textRows,
-        parameters.gapInkShare,
-        letterRows,
-        reachRows,
-        knownLines,
-        // Bars half again as thick as the lines or more set the shortest upright.
-        Math.round(1.5 * thickest) + 1 > 2 * Math.max(parameters.minVerticalRun, 2 * thickness) ? Math.max(parameters.minVerticalRun, 2 * thickness) : 0,
-        squared.ends,
-    );
+    return { textRows, letterRows, reachRows, labelRows };
+}
+
+/**
+ * Keeps the verticals that are lines.
+ *
+ * @param allVerticals - The verticals as extracted.
+ * @param lineArt - The mended line art.
+ * @param thickness - Thickness of the lines in pixels.
+ * @returns Those kept.
+ */
+function keepLineVerticals(allVerticals: Array<Segment>, lineArt: Mask, thickness: number): Array<Segment>
+{
     // A sliver a few pixels wide and tall beside a vertical is its rounded end or a stray edge,
     // and would take the attachment of a branch that belongs to the vertical.
     const keptVerticals = new Array<Segment>();
@@ -397,12 +532,80 @@ export function findSegments(prepared: PreparedImage, masks: PreparedMasks, para
         }
     }
 
-    // A branch run on to the vertical just behind the corner it turns begins at the corner.
-    recordStep("segments, extract");
-    trimBranchesAtCorners(horizontals, keptVerticals, thickness, glyphHeight);
-    // Two nodes' verticals standing end to end, a line width apart, are one line with a jog.
-    const jogs = splitJoggedVerticals(keptVerticals, horizontals, lineArt, thickness, Math.max(4, Math.round(glyphHeight / 2)), everyInk);
-    const verticals = jogs.verticals;
+    return keptVerticals;
+}
+
+/**
+ * Drops the upright strokes of bold lettering from the verticals.
+ *
+ * The upright strokes of a name printed large and bold are thick enough to be line
+ * ink: short verticals near twice as broad as the drawing's lines, two or more of them
+ * standing on one line and reaching one height, as letters do. Left in, a stroke of the
+ * E of a clade's name beside a node was taken for the node's stem, and half of a tree
+ * of 121 tips hung from the letter (Cau 2015). Broad short verticals taken out one by
+ * one, without a second to match, cost 37 names over the gold figures: a node drawn
+ * with a heavy bar is such a vertical too.
+ *
+ * @param verticals - The vertical segments; changed in place.
+ * @param thickness - Thickness of the lines in pixels.
+ * @param glyphHeight - Height of a letter in pixels.
+ * @returns How many were dropped.
+ */
+function dropBoldStrokes(verticals: Array<Segment>, thickness: number, glyphHeight: number): number
+{
+    let boldStrokes = 0;
+    const broad = Math.max(1.7 * thickness, thickness + 4);
+    const lettered = new Set<Segment>();
+
+    for (const first of verticals)
+    {
+        const tall = first.box.y1 - first.box.y0;
+
+        if (first.box.x1 - first.box.x0 < broad || tall > 4 * glyphHeight)
+        {
+            continue;
+        }
+
+        for (const second of verticals)
+        {
+            const level = Math.max(3, Math.round(0.08 * tall));
+            const apart = Math.max(second.box.x0 - first.box.x1, first.box.x0 - second.box.x1);
+
+            if (second !== first && second.box.x1 - second.box.x0 >= broad && Math.abs(second.box.y0 - first.box.y0) <= level && Math.abs(second.box.y1 - first.box.y1) <= level && apart > 0 && apart <= 4 * tall)
+            {
+                lettered.add(first);
+                lettered.add(second);
+            }
+        }
+    }
+
+    for (let index = verticals.length - 1; index >= 0; index--)
+    {
+        if (lettered.has(verticals[index]))
+        {
+            verticals.splice(index, 1);
+            boldStrokes++;
+        }
+    }
+
+    return boldStrokes;
+}
+
+/**
+ * Drops what is no part of the tree from the segments: frames, charts, insets, rules,
+ * and strokes of lettering; and reads hollow bars and slanted forks as branches and nodes.
+ *
+ * @param search - What the search for segments works with.
+ * @param horizontals - The horizontal segments; changed in place.
+ * @param verticals - The vertical segments; changed in place.
+ * @param hollowDrawn - How many hollow bars were drawn as lines already.
+ * @returns What was dropped and found.
+ */
+function dropStrays(search: SegmentSearch, horizontals: Array<Segment>, verticals: Array<Segment>, hollowDrawn: number): StrayFinds
+{
+    const { image, slantedFigure } = search.prepared;
+    const { textInk, lineInk, glyphHeight } = search.masks;
+    const { parameters, thickness, minHorizontalRun } = search;
 
     const chartStrips: ChartStripFind = parameters.chartStrips ? removeChartStrips(horizontals, verticals, image.width, image.height, glyphHeight, thickness) : { issues: [], axisRules: [], axisTicks: [] };
     const frameIssues = [...removeFrameSegments(horizontals, image.width, image.height), ...removeFrameSegments(verticals, image.width, image.height), ...chartStrips.issues, ...removeChartLines(horizontals, verticals, image.width, image.height)];
@@ -445,51 +648,7 @@ export function findSegments(prepared: PreparedImage, masks: PreparedMasks, para
         frameIssues.push({ severity: "info", code: "forks-straightened", message: `${straightened} fork(s) drawn with slanted risers were read as nodes`, subject: null });
     }
 
-    // The upright strokes of a name printed large and bold are thick enough to be line
-    // ink: short verticals near twice as broad as the drawing's lines, two or more of them
-    // standing on one line and reaching one height, as letters do. Left in, a stroke of the
-    // E of a clade's name beside a node was taken for the node's stem, and half of a tree
-    // of 121 tips hung from the letter (Cau 2015). Broad short verticals taken out one by
-    // one, without a second to match, cost 37 names over the gold figures: a node drawn
-    // with a heavy bar is such a vertical too.
-    let boldStrokes = 0;
-
-    if (!slantedFigure)
-    {
-        const broad = Math.max(1.7 * thickness, thickness + 4);
-        const lettered = new Set<Segment>();
-
-        for (const first of verticals)
-        {
-            const tall = first.box.y1 - first.box.y0;
-
-            if (first.box.x1 - first.box.x0 < broad || tall > 4 * glyphHeight)
-            {
-                continue;
-            }
-
-            for (const second of verticals)
-            {
-                const level = Math.max(3, Math.round(0.08 * tall));
-                const apart = Math.max(second.box.x0 - first.box.x1, first.box.x0 - second.box.x1);
-
-                if (second !== first && second.box.x1 - second.box.x0 >= broad && Math.abs(second.box.y0 - first.box.y0) <= level && Math.abs(second.box.y1 - first.box.y1) <= level && apart > 0 && apart <= 4 * tall)
-                {
-                    lettered.add(first);
-                    lettered.add(second);
-                }
-            }
-        }
-
-        for (let index = verticals.length - 1; index >= 0; index--)
-        {
-            if (lettered.has(verticals[index]))
-            {
-                verticals.splice(index, 1);
-                boldStrokes++;
-            }
-        }
-    }
+    const boldStrokes = slantedFigure ? 0 : dropBoldStrokes(verticals, thickness, glyphHeight);
 
     if (boldStrokes > 0)
     {
@@ -504,11 +663,31 @@ export function findSegments(prepared: PreparedImage, masks: PreparedMasks, para
         frameIssues.push({ severity: "info", code: "strokes-dropped", message: `${strokes} short upright(s) that a branch crosses and none ends at were left out as strokes of lettering`, subject: null });
     }
 
+    return { chartStrips, frameIssues, hollowOutlines };
+}
+
+/**
+ * Adds the branches too short to be runs of line: connectors between close nodes, and
+ * the pieces from a node into a bar.
+ *
+ * @param search - What the search for segments works with.
+ * @param horizontals - The horizontal segments; added to in place.
+ * @param verticals - The vertical segments.
+ * @param jogConnectors - The connectors found where verticals jog.
+ * @param inkForRuns - The fuller ink.
+ * @param textRows - The rows of label text.
+ * @returns Identifiers of the segments that join two nodes.
+ */
+function addShortBranches(search: SegmentSearch, horizontals: Array<Segment>, verticals: Array<Segment>, jogConnectors: Array<Segment>, inkForRuns: Mask, textRows: Array<Box>): Set<string>
+{
+    const { lineInk, markers, paleMarkers, glyphHeight } = search.masks;
+    const { parameters, thickness, minHorizontalRun } = search;
+
     // Steps between successive nodes of a pectinate tree can be shorter than the shortest run
     // that counts as a line; the ink between two close verticals supplies the missing branch.
     const connectors = new Set<string>();
 
-    for (const connector of jogs.connectors)
+    for (const connector of jogConnectors)
     {
         horizontals.push(connector);
         connectors.add(connector.id);
@@ -565,6 +744,74 @@ export function findSegments(prepared: PreparedImage, masks: PreparedMasks, para
             horizontals.push(branch);
         }
     }
+
+    return connectors;
+}
+
+/**
+ * Finds the segments of the tree's lines.
+ *
+ * @param prepared - The image made ready.
+ * @param masks - The masks of its ink.
+ * @param parameters - The thresholds of the run.
+ * @param recordStep - Records the time a step took.
+ * @returns The segments and what was measured on the way.
+ */
+export function findSegments(prepared: PreparedImage, masks: PreparedMasks, parameters: Parameters, recordStep: StepRecorder): FoundSegments
+{
+    const { squared } = prepared;
+    const { lineInk, knownLines, glyphHeight } = masks;
+
+    // The shortest run that counts as a line must exceed the line thickness, or a thick vertical
+    // reads as a stack of short horizontal runs and glues every branch it touches into one blob.
+    // The estimate counts the runs of ink down the columns, where a tree's level branches
+    // outnumber everything. A tree of a few tips on long uprights with short stubs has
+    // little level line, and the typical run is then an upright's length (Prieto-Marquez
+    // 2011, five tips: 432 pixels, and nothing was a line). Where the estimate is several
+    // letters tall, the lines are measured across the uprights instead.
+    const levelThickness = estimateLineThickness(lineInk);
+    const thickness = levelThickness > 3 * glyphHeight ? Math.min(levelThickness, estimateLineThickness(transposeMask(lineInk))) : levelThickness;
+    const minHorizontalRun = Math.max(parameters.minHorizontalRun, 2 * thickness);
+
+    const search: SegmentSearch = { prepared, masks, parameters, thickness, minHorizontalRun };
+    const { smallDiscs, everyInk, lineArt, inkForRuns, markChains, hollowDrawn } = mendLineArt(search);
+    const probe = extractSegments(lineArt, minHorizontalRun, Number.MAX_SAFE_INTEGER);
+    recordStep("segments, before");
+    const { thickest, minVerticalRun } = measureRuns(search, lineArt, probe.horizontals);
+
+    // A support label drawn over a branch with a white background box can hide up to its own
+    // width of line; horizontal pieces are rejoined across that much, verticals across far less.
+    const reach = Math.round(parameters.labelReach * glyphHeight);
+
+    const { textRows, letterRows, reachRows, labelRows } = findClippingRows(search, markChains);
+
+    const { horizontals, verticals: allVerticals, bridgedGaps } = extractSegments(
+        lineArt,
+        minHorizontalRun,
+        minVerticalRun,
+        reach,
+        Math.round(1.2 * glyphHeight),
+        inkForRuns,
+        glyphHeight,
+        textRows,
+        parameters.gapInkShare,
+        letterRows,
+        reachRows,
+        knownLines,
+        // Bars half again as thick as the lines or more set the shortest upright.
+        Math.round(1.5 * thickest) + 1 > 2 * Math.max(parameters.minVerticalRun, 2 * thickness) ? Math.max(parameters.minVerticalRun, 2 * thickness) : 0,
+        squared.ends,
+    );
+    const keptVerticals = keepLineVerticals(allVerticals, lineArt, thickness);
+
+    // A branch run on to the vertical just behind the corner it turns begins at the corner.
+    recordStep("segments, extract");
+    trimBranchesAtCorners(horizontals, keptVerticals, thickness, glyphHeight);
+    // Two nodes' verticals standing end to end, a line width apart, are one line with a jog.
+    const jogs = splitJoggedVerticals(keptVerticals, horizontals, lineArt, thickness, Math.max(4, Math.round(glyphHeight / 2)), everyInk);
+    const verticals = jogs.verticals;
+    const { chartStrips, frameIssues, hollowOutlines } = dropStrays(search, horizontals, verticals, hollowDrawn);
+    const connectors = addShortBranches(search, horizontals, verticals, jogs.connectors, inkForRuns, textRows);
 
     return { thickness, minHorizontalRun, smallDiscs, markChains, reach, labelRows, horizontals, verticals, bridgedGaps, chartStrips, frameIssues, hollowOutlines, connectors };
 }
